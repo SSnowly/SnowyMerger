@@ -12,7 +12,6 @@ using YmapMerger.Models;
 
 namespace YmapMerger.UI
 {
-    // Represents one set of conflicting files (same base name, multiple source paths)
     internal class ConflictEntry
     {
         public string Name { get; }
@@ -23,7 +22,6 @@ namespace YmapMerger.UI
 
     public class MainForm : Form
     {
-        // ── Colors ──────────────────────────────────────────────────────────
         static readonly Color BgDark    = Color.FromArgb(18,  18,  20);
         static readonly Color BgMid     = Color.FromArgb(26,  26,  30);
         static readonly Color BgPanel   = Color.FromArgb(34,  34,  40);
@@ -36,7 +34,6 @@ namespace YmapMerger.UI
         static readonly Color Orange    = Color.FromArgb(255, 160,  50);
         static readonly Color Red       = Color.FromArgb(255,  80,  80);
 
-        // ── Controls ────────────────────────────────────────────────────────
         private TextBox txtGta, txtMapsFolder, txtOutput;
         private Button btnGtaAuto, btnGtaBrowse, btnMapsFolder, btnOutput, btnMerge;
         private CheckedListBox lstConflicts;
@@ -55,7 +52,6 @@ namespace YmapMerger.UI
             LoadSettings();
         }
 
-        // ── Layout ──────────────────────────────────────────────────────────
         private void InitializeForm()
         {
             Text = "Snowy Merger";
@@ -65,14 +61,12 @@ namespace YmapMerger.UI
             Font = new Font("Segoe UI", 9f);
             ForeColor = TextMain;
 
-            // ── Title bar ───────────────────────────────────────────────────
             var pnlTitle = Panel(0, 0, 980, 48, BgMid, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
             var lblTitle = Lbl("Snowy Merger", 16, 12, 220, 28, TextMain, 14f, FontStyle.Bold);
             lblTitle.Parent = pnlTitle;
             var lblSub = Lbl("FiveM map conflict resolver", 175, 18, 200, 18, TextMuted, 9f, FontStyle.Regular);
             lblSub.Parent = pnlTitle;
 
-            // ── Left panel — Settings ────────────────────────────────────────
             var pnlLeft = Panel(0, 48, 310, 560, BgMid, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom);
 
             SectionLabel("GTA V Install Folder", 12, 14).Parent = pnlLeft;
@@ -113,7 +107,6 @@ namespace YmapMerger.UI
 
             Controls.Add(pnlLeft);
 
-            // ── Right panel — Conflicts list ─────────────────────────────────
             var pnlRight = Panel(310, 48, 670, 560, BgDark, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom);
             pnlRight.Padding = new Padding(12, 12, 12, 8);
 
@@ -145,7 +138,6 @@ namespace YmapMerger.UI
                 ItemHeight = 22,
             };
 
-            // Wrap list in a panel with a border colour
             var pnlListWrap = new Panel
             {
                 Dock = DockStyle.Fill,
@@ -157,7 +149,6 @@ namespace YmapMerger.UI
 
             Controls.Add(pnlRight);
 
-            // ── Bottom bar ──────────────────────────────────────────────────
             var pnlBottom = Panel(0, 608, 980, 112, BgMid, AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
 
             btnMerge = new Button
@@ -215,7 +206,6 @@ namespace YmapMerger.UI
             Controls.Add(pnlTitle);
         }
 
-        // ── Factory helpers ─────────────────────────────────────────────────
         private Panel Panel(int x, int y, int w, int h, Color bg, AnchorStyles anchor)
         {
             var p = new Panel { Left = x, Top = y, Width = w, Height = h, BackColor = bg, Anchor = anchor };
@@ -267,7 +257,6 @@ namespace YmapMerger.UI
         private Panel Divider(int x, int y, int w)
             => new Panel { Left = x, Top = y, Width = w, Height = 1, BackColor = Color.FromArgb(55, 55, 65) };
 
-        // ── Settings ─────────────────────────────────────────────────────────
         private void LoadSettings()
         {
             _settings = AppSettings.Load();
@@ -309,7 +298,6 @@ namespace YmapMerger.UI
             if (dlg.ShowDialog() == DialogResult.OK) { target.Text = dlg.SelectedPath; SaveSettings(); }
         }
 
-        // ── Conflict scan ────────────────────────────────────────────────────
         private void ScanConflicts()
         {
             lstConflicts.Items.Clear();
@@ -336,7 +324,6 @@ namespace YmapMerger.UI
             lblConflictCount.ForeColor = grouped.Count > 0 ? Orange : Teal;
         }
 
-        // ── Merge ────────────────────────────────────────────────────────────
         private async void BtnMerge_Click(object? sender, EventArgs e)
         {
             if (!ValidateInputs()) return;
@@ -407,7 +394,6 @@ namespace YmapMerger.UI
 
             SetProgress(25);
 
-            // ymaps
             var finalYmaps = new Dictionary<string, List<CEntityDef>>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
@@ -445,7 +431,6 @@ namespace YmapMerger.UI
 
             SetProgress(55);
 
-            // ybns
             var finalYbns = new Dictionary<string, YbnMergeResult>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
@@ -479,7 +464,6 @@ namespace YmapMerger.UI
 
             SetProgress(70);
 
-            // ydrs
             YdrMergeResult finalYdrs = new();
             await Task.Run(() =>
             {
@@ -507,7 +491,6 @@ namespace YmapMerger.UI
             SetProgress(100);
         }
 
-        // ── Helpers ──────────────────────────────────────────────────────────
         private List<string> FindSiblings(string folder, List<string> baseNames, string ext)
         {
             if (!Directory.Exists(folder)) return new List<string>();

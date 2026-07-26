@@ -19,7 +19,6 @@ namespace YmapMerger.Core
             string streamDir = Path.Combine(resourceDir, "stream");
             Directory.CreateDirectory(streamDir);
 
-            // Write one ymap per conflict, keeping original filename
             foreach (var kvp in mergedYmaps)
             {
                 byte[] ymapBytes = BuildYmap(kvp.Value, kvp.Key);

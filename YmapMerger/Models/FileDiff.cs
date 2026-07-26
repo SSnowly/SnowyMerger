@@ -5,7 +5,6 @@ namespace YmapMerger.Models
 {
     public enum FileDiffKind { Added, Removed, Modified }
 
-    // YBN child bound diff entry
     public class BoundChildDiff
     {
         public FileDiffKind Kind { get; }
@@ -20,7 +19,6 @@ namespace YmapMerger.Models
         }
     }
 
-    // YDR is whole-file: just track whether it changed vs vanilla
     public class YdrDiff
     {
         public string Name { get; }
@@ -43,7 +41,6 @@ namespace YmapMerger.Models
 
     public class YdrMergeResult
     {
-        // name -> winning source path
         public Dictionary<string, string> Winners { get; } = new(System.StringComparer.OrdinalIgnoreCase);
         public List<(string name, string pathA, string pathB)> Conflicts { get; } = new();
     }

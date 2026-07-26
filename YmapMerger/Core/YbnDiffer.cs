@@ -55,12 +55,10 @@ namespace YmapMerger.Core
         {
             var result = new YbnMergeResult();
 
-            // Start from vanilla children as baseline
             var children = new Dictionary<ulong, Bounds>();
             foreach (var c in GetChildren(vanilla))
                 children[ChildHash(c)] = c;
 
-            // Apply A
             foreach (var d in diffsA)
             {
                 if (d.Kind == FileDiffKind.Added) children[d.ChildHash] = d.Child;
@@ -68,7 +66,6 @@ namespace YmapMerger.Core
             }
             var afterA = new Dictionary<ulong, Bounds>(children);
 
-            // Apply B, detect conflicts
             foreach (var d in diffsB)
             {
                 if (d.Kind == FileDiffKind.Added)

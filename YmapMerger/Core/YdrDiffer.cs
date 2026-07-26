@@ -4,9 +4,7 @@ using YmapMerger.Models;
 
 namespace YmapMerger.Core
 {
-    // YDR is a whole-model replacement — we diff at the file hash level.
-    // If a mod's YDR differs from vanilla it gets included.
-    // Two mods both changing the same YDR = conflict, B wins.
+    // YDR: whole-file diff — if a mod's copy differs from vanilla it gets included; two mods changing the same file = last wins.
     public static class YdrDiffer
     {
         public static YdrDiff Diff(string modPath, string? vanillaPath)
@@ -25,12 +23,10 @@ namespace YmapMerger.Core
         {
             var result = new YdrMergeResult();
 
-            // Add all changed files from A
             foreach (var d in diffsA)
                 if (d.ChangedFromVanilla)
                     result.Winners[d.Name] = d.SourcePath;
 
-            // Add/conflict from B
             foreach (var d in diffsB)
             {
                 if (!d.ChangedFromVanilla) continue;

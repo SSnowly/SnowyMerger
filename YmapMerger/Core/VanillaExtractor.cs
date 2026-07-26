@@ -11,7 +11,6 @@ namespace YmapMerger.Core
     {
         public static string? TryFindGtaPath()
         {
-            // Steam
             try
             {
                 using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Rockstar Games\Grand Theft Auto V");
@@ -20,7 +19,6 @@ namespace YmapMerger.Core
             }
             catch { }
 
-            // Epic
             try
             {
                 using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\EpicGames\GTA5");
@@ -29,7 +27,6 @@ namespace YmapMerger.Core
             }
             catch { }
 
-            // Common Steam library locations
             foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
             {
                 var candidate = Path.Combine(drive.RootDirectory.FullName, @"SteamLibrary\steamapps\common\Grand Theft Auto V");
@@ -43,11 +40,6 @@ namespace YmapMerger.Core
 
         private static readonly string[] SupportedExts = { ".ymap", ".ybn", ".ydr" };
 
-        /// <summary>
-        /// Extracts vanilla files into cacheDir.
-        /// <paramref name="neededNameExts"/> must be "name.ext" pairs (e.g. "dt1_07.ymap").
-        /// Only extracts what's needed — not the entire RPF tree.
-        /// </summary>
         public static ExtractResult Extract(
             string gtaPath,
             IEnumerable<string> neededNameExts,
@@ -89,7 +81,6 @@ namespace YmapMerger.Core
 
                 string outPath = Path.Combine(subDir, entryName + ext);
 
-                // Skip if already cached
                 if (File.Exists(outPath))
                 {
                     result.Extracted[entryName + ext] = outPath;
@@ -157,7 +148,6 @@ namespace YmapMerger.Core
 
     public class ExtractResult
     {
-        /// Key = "name.ext" (e.g. "dt1_07.ymap"), Value = local cache path
         public Dictionary<string, string> Extracted { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Missing { get; } = new();
 

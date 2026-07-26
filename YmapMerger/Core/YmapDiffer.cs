@@ -4,10 +4,6 @@ using YmapMerger.Models;
 
 namespace YmapMerger.Core
 {
-    /// <summary>
-    /// Diffs a custom ymap against its vanilla counterpart.
-    /// Vanilla may be null (entire custom file is treated as Added).
-    /// </summary>
     public static class YmapDiffer
     {
         public static List<EntityDiff> Diff(YmapFile custom, YmapFile? vanilla)
@@ -16,7 +12,6 @@ namespace YmapMerger.Core
 
             if (custom.CEntityDefs == null) return result;
 
-            // Build vanilla lookup by hash
             var vanillaLookup = new Dictionary<uint, CEntityDef>();
             if (vanilla?.CEntityDefs != null)
             {
@@ -28,7 +23,6 @@ namespace YmapMerger.Core
                 }
             }
 
-            // Find Added and Modified
             foreach (var ce in custom.CEntityDefs)
             {
                 var ceCopy = ce;
@@ -43,7 +37,6 @@ namespace YmapMerger.Core
                     {
                         result.Add(new EntityDiff(DiffKind.Modified, ce, h, ve));
                     }
-                    // identical to vanilla — skip (not a mod change)
                 }
                 else
                 {
@@ -51,7 +44,6 @@ namespace YmapMerger.Core
                 }
             }
 
-            // Find Removed (in vanilla but not in custom)
             if (vanilla?.CEntityDefs != null)
             {
                 var customHashes = new HashSet<uint>();
