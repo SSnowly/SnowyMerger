@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Runtime / local state
+vanilla_cache/
+settings.cfg
+
+# Debug symbols
+*.pdb

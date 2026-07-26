@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The solution references CodeWalker.Core at ..\CodeWalker\ (one level above the repo
+      # root). Clone it there so the project reference resolves during build.
+      - name: Clone CodeWalker
+        run: |
+          git clone --depth=1 https://github.com/dexyfex/CodeWalker.git "${{ github.workspace }}\..\CodeWalker"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.x'
+
+      - name: Restore
+        run: dotnet restore YmapMerger.sln
+
+      - name: Build
+        run: dotnet build YmapMerger.sln -c Release --no-restore
+
+      - name: Bundle zip
+        id: bundle
+        shell: pwsh
+        run: |
+          $out  = "YmapMerger\bin\Release\net48"
+          $name = "SnowyMerger-${{ github.ref_name }}.zip"
+
+          $items = Get-ChildItem $out | Where-Object {
+            $_.Name -notin @("vanilla_cache", "settings.cfg") -and
+            $_.Extension -ne ".pdb"
+          }
+          Compress-Archive -Path $items.FullName -DestinationPath $name
+          echo "ZIP=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: ${{ steps.bundle.outputs.ZIP }}
