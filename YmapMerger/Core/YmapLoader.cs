@@ -9,6 +9,21 @@ namespace YmapMerger.Core
     {
         // RSC7 magic: bytes 52 53 43 37
         private static readonly byte[] RscMagic = { 0x52, 0x53, 0x43, 0x37 };
+        // FXAP: FiveM asset protection header
+        private static readonly byte[] FxapMagic = { (byte)'F', (byte)'X', (byte)'A', (byte)'P' };
+
+        public static bool IsFxapProtected(string path)
+        {
+            try
+            {
+                using var fs = File.OpenRead(path);
+                var buf = new byte[4];
+                return fs.Read(buf, 0, 4) == 4
+                    && buf[0] == FxapMagic[0] && buf[1] == FxapMagic[1]
+                    && buf[2] == FxapMagic[2] && buf[3] == FxapMagic[3];
+            }
+            catch { return false; }
+        }
 
         public static YmapFile Load(string path)
         {

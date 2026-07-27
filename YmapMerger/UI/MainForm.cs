@@ -301,11 +301,29 @@ namespace YmapMerger.UI
         private void ScanConflicts()
         {
             lstConflicts.Items.Clear();
+            txtLog.Clear();
             string folder = txtMapsFolder.Text;
             if (!Directory.Exists(folder)) return;
 
             var allYmaps = Directory.GetFiles(folder, "*.ymap", SearchOption.AllDirectories)
-                .Concat(Directory.GetFiles(folder, "*.ymap.xml", SearchOption.AllDirectories));
+                .Concat(Directory.GetFiles(folder, "*.ymap.xml", SearchOption.AllDirectories))
+                .ToList();
+
+            var fxapFiles = allYmaps.Where(YmapLoader.IsFxapProtected).ToList();
+            if (fxapFiles.Count > 0)
+            {
+                var lines = fxapFiles.Select(p =>
+                    $"  • {Path.GetFileName(p)}  (resource: {ResourceWriter.GetResourceName(p)})");
+                MessageBox.Show(
+                    "The following files are FXAP-protected and cannot be merged.\n" +
+                    "Ask the creator of each resource for the unlocked version.\n\n" +
+                    string.Join("\n", lines),
+                    "Protected files detected",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                foreach (var p in fxapFiles)
+                    Log($"[FXAP] {Path.GetFileName(p)} ({ResourceWriter.GetResourceName(p)}) is protected — ask the creator for the unlocked version.", Red);
+            }
 
             var grouped = allYmaps
                 .GroupBy(p => Path.GetFileNameWithoutExtension(p).Replace(".ymap", ""), StringComparer.OrdinalIgnoreCase)
@@ -408,6 +426,11 @@ namespace YmapMerger.UI
                     var allDiffs = new List<List<EntityDiff>>();
                     foreach (var path in entry.Paths)
                     {
+                        if (YmapLoader.IsFxapProtected(path))
+                        {
+                            LogUI($"  [{name}] {Path.GetFileName(path)} ({ResourceWriter.GetResourceName(path)}) is FXAP-protected, skipping", Red);
+                            continue;
+                        }
                         var custom = YmapLoader.Load(path);
                         var diffs = YmapDiffer.Diff(custom, vanilla);
                         allDiffs.Add(diffs);
