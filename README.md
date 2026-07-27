@@ -16,6 +16,28 @@ Grab the latest zip from [Releases](../../releases/latest), unzip anywhere, run 
 
 The merged resource lands in `<output>/snowy_merger/`. Add it to your server's resource list and start it after the mods it replaces.
 
+## CLI usage
+
+Run headlessly from a terminal or script:
+
+```
+YmapMerger.exe -g <gta_path> -i <mods_folder> -o <output_folder>
+```
+
+| Flag | Long form | Description |
+|------|-----------|-------------|
+| `-g` | `--gta`   | Path to your GTA V install folder |
+| `-i` | `--input` | Folder containing the FiveM resources to merge |
+| `-o` | `--output`| Folder where `snowy_merger/` will be written |
+
+**Example:**
+
+```
+YmapMerger.exe -g "C:\Program Files\Rockstar Games\Grand Theft Auto V" -i "C:\FXServer\resources" -o "C:\FXServer\resources"
+```
+
+All conflicts are detected and merged automatically. Progress and results print to stdout. Exit code is `0` on success, `1` on error.
+
 ## Building from source
 
 **Requirements:**

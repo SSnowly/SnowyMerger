@@ -1,7 +1,7 @@
-using CodeWalker.GameFiles;
 using Ookii.Dialogs.WinForms;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -40,9 +40,6 @@ namespace YmapMerger.UI
         private Label lblConflictCount, lblStatus;
         private ProgressBar progressBar;
 
-
-        private static readonly string CacheDir = Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory, "vanilla_cache");
 
         private AppSettings _settings = new AppSettings();
 
@@ -371,21 +368,16 @@ namespace YmapMerger.UI
                     Log($"[FXAP] {Path.GetFileName(p)} ({ResourceWriter.GetResourceName(p)}) is protected — ask the creator for the unlocked version.", Red);
             }
 
-            var grouped = allYmaps
-                .GroupBy(p => Path.GetFileNameWithoutExtension(p).Replace(".ymap", ""), StringComparer.OrdinalIgnoreCase)
-                .Where(g => g.Count() > 1)
-                .OrderBy(g => g.Key)
-                .ToList();
+            var conflicts = MergeRunner.ScanConflicts(folder);
+            foreach (var c in conflicts)
+                lstConflicts.Items.Add(new ConflictEntry(c.Name, c.Paths), true);
 
-            foreach (var g in grouped)
-                lstConflicts.Items.Add(new ConflictEntry(g.Key, g.ToList()), true);
-
-            int total = Directory.GetFiles(folder, "*.ymap", SearchOption.AllDirectories).Length;
-            lblConflictCount.Text = grouped.Count > 0
-                ? $"{grouped.Count} conflict{(grouped.Count != 1 ? "s" : "")} found  ({total} ymaps scanned)"
+            int total = allYmaps.Count;
+            lblConflictCount.Text = conflicts.Count > 0
+                ? $"{conflicts.Count} conflict{(conflicts.Count != 1 ? "s" : "")} found  ({total} ymaps scanned)"
                 : $"No conflicts found  ({total} ymaps scanned)";
 
-            lblConflictCount.ForeColor = grouped.Count > 0 ? Orange : Teal;
+            lblConflictCount.ForeColor = conflicts.Count > 0 ? Orange : Teal;
         }
 
         private async void BtnMerge_Click(object? sender, EventArgs e)
@@ -399,7 +391,10 @@ namespace YmapMerger.UI
             {
                 await RunMerge();
                 SaveSettings();
-                Log("Done! Output: " + Path.Combine(txtOutput.Text, "snowy_merger"), Teal);
+                string outPath = Path.Combine(txtOutput.Text, "snowy_merger");
+                Log("Done! Output: " + outPath, Teal);
+                if (Directory.Exists(outPath))
+                    Process.Start("explorer.exe", outPath);
             }
             catch (Exception ex)
             {
@@ -418,161 +413,16 @@ namespace YmapMerger.UI
 
         private async Task RunMerge()
         {
-            string gtaPath  = txtGta.Text;
-            string outputDir = txtOutput.Text;
-            string modFolder = txtMapsFolder.Text;
-
-            var selected = lstConflicts.CheckedItems.Cast<ConflictEntry>().ToList();
-            var allBaseNames = selected.Select(c => c.Name).ToList();
-
-            var allYbns = FindSiblings(modFolder, allBaseNames, ".ybn")
-                .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-            var allYdrs = FindSiblings(modFolder, allBaseNames, ".ydr")
-                .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-
-            var ybnConflicts = allYbns.Where(kv => kv.Value.Count > 1).Select(kv => kv.Key).ToList();
-            var ydrConflicts = allYdrs.Where(kv => kv.Value.Count > 1).Select(kv => kv.Key).ToList();
-            var needsVanilla = allBaseNames.Select(n => n + ".ymap")
-                .Concat(ybnConflicts.Select(n => n + ".ybn"))
-                .Concat(ydrConflicts.Select(n => n + ".ydr"))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
-            Log($"{selected.Count} conflict(s) selected, extracting {needsVanilla.Count} vanilla file(s)...");
-
-            ExtractResult extractResult = new ExtractResult();
-
-            if (needsVanilla.Count > 0)
-            {
-                await Task.Run(() =>
-                {
-                    SetStatus("Scanning GTA RPFs...");
-                    extractResult = VanillaExtractor.Extract(
-                        gtaPath, needsVanilla, CacheDir,
-                        msg => SetStatus(msg),
-                        err => LogUI("[RPF ERROR] " + err, Red));
-                });
-                Log($"Extracted {extractResult.Extracted.Count} vanilla file(s).", TextMuted);
-            }
-
-            SetProgress(25);
-
-            var finalYmaps = new Dictionary<string, List<CEntityDef>>(StringComparer.OrdinalIgnoreCase);
-            await Task.Run(() =>
-            {
-                foreach (var entry in selected)
-                {
-                    string name = entry.Name;
-                    SetStatus($"Merging {name}...");
-
-                    string? vPath = extractResult.GetPath(name, ".ymap");
-                    YmapFile? vanilla = vPath != null ? YmapLoader.Load(vPath) : null;
-
-                    var allDiffs = new List<List<EntityDiff>>();
-                    foreach (var path in entry.Paths)
-                    {
-                        if (YmapLoader.IsFxapProtected(path))
-                        {
-                            LogUI($"  [{name}] {Path.GetFileName(path)} ({ResourceWriter.GetResourceName(path)}) is FXAP-protected, skipping", Red);
-                            continue;
-                        }
-                        var custom = YmapLoader.Load(path);
-                        var diffs = YmapDiffer.Diff(custom, vanilla);
-                        allDiffs.Add(diffs);
-                        LogUI($"  {name} ({ResourceWriter.GetResourceName(path)}): +{diffs.Count(d => d.Kind == DiffKind.Added)} ~{diffs.Count(d => d.Kind == DiffKind.Modified)} -{diffs.Count(d => d.Kind == DiffKind.Removed)}", TextMuted);
-                    }
-
-                    var running = allDiffs[0];
-                    for (int i = 1; i < allDiffs.Count; i++)
-                    {
-                        var r = YmapMergerCore.Merge(running, allDiffs[i], vanilla, name, name);
-                        if (r.Conflicts.Count > 0)
-                            LogUI($"  [{name}] {r.Conflicts.Count} entity conflict(s), last mod wins", Orange);
-                        running = r.Entities.Select(e => { var ec = e; return new EntityDiff(DiffKind.Added, ec, EntityComparer.ComputeHash(ref ec)); }).ToList();
-                    }
-
-                    var merged = running.Select(d => d.Entity).ToList();
-                    finalYmaps[name] = merged;
-                    LogUI($"[ok] {name}: {merged.Count} entities", Teal);
-                }
-            });
-
-            SetProgress(55);
-
-            var finalYbns = new Dictionary<string, YbnMergeResult>(StringComparer.OrdinalIgnoreCase);
-            await Task.Run(() =>
-            {
-                foreach (var kv in allYbns.Where(kv => kv.Value.Count > 1))
-                {
-                    string name = kv.Key;
-                    SetStatus($"Merging {name}.ybn...");
-                    string? vPath = extractResult.GetPath(name, ".ybn");
-                    YbnFile? vanilla = vPath != null ? LoadYbn(vPath) : null;
-
-                    var ybnA = LoadYbn(kv.Value[0]);
-                    if (ybnA == null) { LogUI($"  [{name}.ybn] load failed, skipped", Red); continue; }
-                    var diffsA = YbnDiffer.Diff(ybnA, vanilla);
-                    var running = YbnDiffer.Merge(diffsA, new List<BoundChildDiff>(), vanilla);
-                    for (int i = 1; i < kv.Value.Count; i++)
-                    {
-                        var diffsNext = YbnDiffer.Diff(LoadYbn(kv.Value[i])!, vanilla);
-                        var tempYbn = new YbnFile();
-                        var tempComp = new BoundComposite();
-                        tempComp.Children = new ResourcePointerArray64<Bounds>();
-                        tempComp.Children.data_items = running.Children.ToArray();
-                        tempYbn.Bounds = tempComp;
-                        running = YbnDiffer.Merge(YbnDiffer.Diff(tempYbn, vanilla), diffsNext, vanilla);
-                        if (running.Conflicts.Count > 0)
-                            LogUI($"  [{name}.ybn] {running.Conflicts.Count} bound conflict(s)", Orange);
-                    }
-                    finalYbns[name] = running;
-                    LogUI($"[ok] {name}.ybn: {running.Children.Count} children", Teal);
-                }
-            });
-
-            SetProgress(70);
-
-            YdrMergeResult finalYdrs = new();
-            await Task.Run(() =>
-            {
-                foreach (var kv in allYdrs.Where(kv => kv.Value.Count > 1))
-                {
-                    string name = kv.Key;
-                    SetStatus($"Merging {name}.ydr...");
-                    string? vPath = extractResult.GetPath(name, ".ydr");
-                    var diffsA = new List<YdrDiff> { YdrDiffer.Diff(kv.Value[0], vPath) };
-                    var diffsB = kv.Value.Skip(1).Select(p => YdrDiffer.Diff(p, vPath)).ToList();
-                    var merged = YdrDiffer.Merge(diffsA, diffsB);
-                    foreach (var kvw in merged.Winners) finalYdrs.Winners[kvw.Key] = kvw.Value;
-                    foreach (var c in merged.Conflicts)
-                    {
-                        finalYdrs.Conflicts.Add(c);
-                        LogUI($"  [{name}.ydr] both mods changed, last wins", Orange);
-                    }
-                    LogUI($"[ok] {name}.ydr resolved", Teal);
-                }
-            });
-
-            SetProgress(85);
-            SetStatus("Writing resource...");
-            await Task.Run(() => ResourceWriter.WriteResource(outputDir, finalYmaps, finalYbns, finalYdrs));
-            SetProgress(100);
-        }
-
-        private List<string> FindSiblings(string folder, List<string> baseNames, string ext)
-        {
-            if (!Directory.Exists(folder)) return new List<string>();
-            var set = new HashSet<string>(baseNames, StringComparer.OrdinalIgnoreCase);
-            return Directory.GetFiles(folder, "*" + ext, SearchOption.AllDirectories)
-                .Where(f => set.Contains(Path.GetFileNameWithoutExtension(f)))
+            var selected = lstConflicts.CheckedItems
+                .Cast<ConflictEntry>()
+                .Select(c => new MergeConflictEntry(c.Name, c.Paths))
                 .ToList();
-        }
 
-        private YbnFile? LoadYbn(string path)
-        {
-            try { var ybn = new YbnFile(); ybn.Load(File.ReadAllBytes(path)); return ybn; }
-            catch { return null; }
+            await MergeRunner.RunAsync(
+                txtGta.Text, txtMapsFolder.Text, txtOutput.Text, selected,
+                msg => LogUI(msg, TextMuted),
+                msg => SetStatus(msg),
+                pct => SetProgress(pct));
         }
 
         private bool ValidateInputs()
