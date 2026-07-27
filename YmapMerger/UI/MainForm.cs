@@ -47,6 +47,9 @@ namespace YmapMerger.UI
         private AppSettings _settings = new AppSettings();
 
         private bool _updatePromptShown = false;
+        private bool _updateDeclined = false;
+        private string _pendingUpdateTag = string.Empty;
+        private string _pendingUpdateUrl = string.Empty;
 
         public MainForm()
         {
@@ -62,6 +65,8 @@ namespace YmapMerger.UI
                 var (available, tag, url) = await Updater.CheckAsync();
                 if (!available || _updatePromptShown) return;
                 _updatePromptShown = true;
+                _pendingUpdateTag = tag;
+                _pendingUpdateUrl = url;
 
                 var result = MessageBox.Show(
                     $"Snowy Merger {tag} is available (you have v{Updater.CurrentVersion}).\n\nInstall now?",
@@ -69,21 +74,42 @@ namespace YmapMerger.UI
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Information);
 
-                if (result != DialogResult.Yes) return;
+                if (result != DialogResult.Yes) { _updateDeclined = true; return; }
 
-                lblStatus.Text = "Downloading update...";
-                SetUiEnabled(false);
-
-                await Updater.DownloadAndInstallAsync(url, pct =>
-                {
-                    if (InvokeRequired)
-                        Invoke(new Action(() => { progressBar.Value = pct; lblStatus.Text = $"Downloading... {pct}%"; }));
-                    else { progressBar.Value = pct; lblStatus.Text = $"Downloading... {pct}%"; }
-                });
-
-                Application.Exit();
+                await InstallUpdateAsync();
             }
             catch { /* silent — update is best-effort */ }
+        }
+
+        private async Task InstallUpdateAsync()
+        {
+            lblStatus.Text = "Downloading update...";
+            SetUiEnabled(false);
+
+            await Updater.DownloadAndInstallAsync(_pendingUpdateUrl, pct =>
+            {
+                if (InvokeRequired)
+                    Invoke(new Action(() => { progressBar.Value = pct; lblStatus.Text = $"Downloading... {pct}%"; }));
+                else { progressBar.Value = pct; lblStatus.Text = $"Downloading... {pct}%"; }
+            });
+
+            Application.Exit();
+        }
+
+        private async void PromptUpdateOnError()
+        {
+            if (!_updateDeclined || string.IsNullOrEmpty(_pendingUpdateUrl)) return;
+
+            var result = MessageBox.Show(
+                $"This error might be fixed in Snowy Merger {_pendingUpdateTag}.\n\nInstall the update now?",
+                "Update Available",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+
+            if (result != DialogResult.Yes) { _updateDeclined = true; return; }
+
+            try { await InstallUpdateAsync(); }
+            catch { /* silent */ }
         }
 
         private void InitializeForm()
@@ -381,6 +407,7 @@ namespace YmapMerger.UI
                 Log(ex.StackTrace ?? "", Red);
                 if (ex.InnerException != null)
                     Log("Inner: " + ex.InnerException.Message, Red);
+                PromptUpdateOnError();
             }
             finally
             {
