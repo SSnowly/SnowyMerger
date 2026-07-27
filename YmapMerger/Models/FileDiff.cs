@@ -44,4 +44,24 @@ namespace YmapMerger.Models
         public Dictionary<string, string> Winners { get; } = new(System.StringComparer.OrdinalIgnoreCase);
         public List<(string name, string pathA, string pathB)> Conflicts { get; } = new();
     }
+
+    public class MetaFileMergeResult
+    {
+        // filename (e.g. "gta5.meta") -> merged XML string
+        public Dictionary<string, string> Merged { get; } = new(System.StringComparer.OrdinalIgnoreCase);
+        public List<(string name, int count)> Conflicts { get; } = new();
+    }
+
+    public class YmtMergeResult
+    {
+        // stem name -> merged RSC7 bytes
+        public Dictionary<string, byte[]> Merged { get; } = new(System.StringComparer.OrdinalIgnoreCase);
+        public List<string> Conflicts { get; } = new();
+    }
+
+    public class HeightmapMergeResult
+    {
+        public byte[]? MergedData { get; set; }
+        public List<string> ConflictingPaths { get; } = new();
+    }
 }

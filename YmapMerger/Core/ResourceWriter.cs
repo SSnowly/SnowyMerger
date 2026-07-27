@@ -3,6 +3,7 @@ using SharpDX;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using YmapMerger.Models;
 
 namespace YmapMerger.Core
@@ -13,7 +14,10 @@ namespace YmapMerger.Core
             string outputDir,
             Dictionary<string, List<CEntityDef>> mergedYmaps,
             Dictionary<string, YbnMergeResult> mergedYbns,
-            YdrMergeResult mergedYdrs)
+            YdrMergeResult mergedYdrs,
+            YmtMergeResult mergedYmts = null,
+            MetaFileMergeResult mergedMetas = null,
+            HeightmapMergeResult mergedHeightmap = null)
         {
             string resourceDir = Path.Combine(outputDir, "snowy_merger");
             string streamDir = Path.Combine(resourceDir, "stream");
@@ -36,7 +40,39 @@ namespace YmapMerger.Core
                 File.Copy(kvp.Value, Path.Combine(streamDir, kvp.Key + ".ydr"), overwrite: true);
             }
 
-            WriteFxManifest(resourceDir);
+            if (mergedYmts != null)
+            {
+                foreach (var kvp in mergedYmts.Merged)
+                    File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ymt"), kvp.Value);
+            }
+
+            var dataFiles = new List<(string type, string path)>();
+
+            if (mergedMetas != null)
+            {
+                foreach (var kvp in mergedMetas.Merged)
+                {
+                    File.WriteAllText(Path.Combine(resourceDir, kvp.Key), kvp.Value, Encoding.UTF8);
+                    dataFiles.Add((GetDataFileType(kvp.Key), kvp.Key));
+                }
+            }
+
+            if (mergedHeightmap?.MergedData != null)
+            {
+                File.WriteAllBytes(Path.Combine(resourceDir, "heightmap.dat"), mergedHeightmap.MergedData);
+                dataFiles.Add(("HEIGHTMAP", "heightmap.dat"));
+            }
+
+            WriteFxManifest(resourceDir, dataFiles);
+        }
+
+        private static string GetDataFileType(string fileName)
+        {
+            string name = Path.GetFileName(fileName).ToLowerInvariant();
+            if (name == "heightmap.dat") return "HEIGHTMAP";
+            if (name == "water.xml") return "WATER_TUNE_FILE";
+            if (name == "gta5.meta") return "GTA_CONTENT_DATA_FILE";
+            return "EXTRA_CONTENT_FILE";
         }
 
         private static byte[] BuildYmap(List<CEntityDef> entities, string name = "merged")
@@ -99,22 +135,31 @@ namespace YmapMerger.Core
             };
         }
 
-        private static void WriteFxManifest(string resourceDir)
+        private static void WriteFxManifest(string resourceDir, List<(string type, string path)> dataFiles = null)
         {
-            string manifest =
-@"fx_version 'cerulean'
-game 'gta5'
+            var sb = new StringBuilder();
+            sb.AppendLine("fx_version 'cerulean'");
+            sb.AppendLine("game 'gta5'");
+            sb.AppendLine();
+            sb.AppendLine("this_is_a_map 'yes'");
 
-this_is_a_map 'yes'
+            if (dataFiles != null && dataFiles.Count > 0)
+            {
+                sb.AppendLine();
+                foreach (var (type, path) in dataFiles)
+                    sb.AppendLine($"data_file '{type}' '{path}'");
+            }
 
-client_scripts {
-    'client.js'
-}
+            sb.AppendLine();
+            sb.AppendLine("client_scripts {");
+            sb.AppendLine("    'client.js'");
+            sb.AppendLine("}");
+            sb.AppendLine();
+            sb.AppendLine("server_scripts {");
+            sb.AppendLine("    'server.js'");
+            sb.AppendLine("}");
 
-server_scripts {
-    'server.js'
-}
-";
+            string manifest = sb.ToString();
             File.WriteAllText(Path.Combine(resourceDir, "fxmanifest.lua"), manifest);
 
             string serverJs =

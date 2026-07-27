@@ -1,7 +1,6 @@
 using CodeWalker.GameFiles;
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -177,9 +176,88 @@ namespace YmapMerger.Core
             });
 
             progress(85);
+            status("Merging scenario/meta/heightmap files...");
+
+            var finalYmts = new YmtMergeResult();
+            var finalMetas = new MetaFileMergeResult();
+            var finalHeightmap = new HeightmapMergeResult();
+
+            await Task.Run(() =>
+            {
+                var special = ScanSpecialConflicts(modFolder,
+                    new[] { "*.ymt", "*.meta", "water.xml", "heightmap.dat" });
+
+                foreach (var kv in special)
+                {
+                    string name = kv.Key;
+                    string extLower = Path.GetExtension(name).ToLowerInvariant();
+
+                    if (extLower == ".ymt")
+                    {
+                        if (!YmtScenarioMerger.IsScenarioYmt(kv.Value[0]))
+                        {
+                            log($"  [{name}] not a scenario YMT, skipping");
+                            finalYmts.Conflicts.Add(name);
+                            continue;
+                        }
+                        status($"Merging {name}...");
+                        var merged = YmtScenarioMerger.Merge(kv.Value, log);
+                        if (merged != null)
+                        {
+                            finalYmts.Merged[Path.GetFileNameWithoutExtension(name)] = merged;
+                            log($"[ok] {name} merged");
+                        }
+                    }
+                    else if (name.Equals("heightmap.dat", StringComparison.OrdinalIgnoreCase))
+                    {
+                        finalHeightmap.ConflictingPaths.AddRange(kv.Value);
+                        status("Merging heightmap.dat...");
+                        finalHeightmap.MergedData = HeightmapMerger.Merge(kv.Value, log);
+                        if (finalHeightmap.MergedData != null)
+                            log("[ok] heightmap.dat merged");
+                    }
+                    else
+                    {
+                        status($"Merging {name}...");
+                        try
+                        {
+                            string merged = MetaMerger.Merge(kv.Value);
+                            finalMetas.Merged[name] = merged;
+                            log($"[ok] {name} merged ({kv.Value.Count} sources)");
+                        }
+                        catch (Exception ex)
+                        {
+                            finalMetas.Conflicts.Add((name, kv.Value.Count));
+                            log($"  [{name}] merge failed: {ex.Message}");
+                        }
+                    }
+                }
+            });
+
+            progress(92);
             status("Writing resource...");
-            await Task.Run(() => ResourceWriter.WriteResource(outputDir, finalYmaps, finalYbns, finalYdrs));
+            await Task.Run(() => ResourceWriter.WriteResource(
+                outputDir, finalYmaps, finalYbns, finalYdrs, finalYmts, finalMetas, finalHeightmap));
             progress(100);
+        }
+
+        private static Dictionary<string, List<string>> ScanSpecialConflicts(
+            string modFolder, string[] patterns)
+        {
+            var groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pattern in patterns)
+            {
+                foreach (var file in Directory.GetFiles(modFolder, pattern, SearchOption.AllDirectories))
+                {
+                    string key = Path.GetFileName(file);
+                    if (!groups.TryGetValue(key, out var list))
+                        groups[key] = list = new List<string>();
+                    list.Add(file);
+                }
+            }
+            return groups
+                .Where(kv => kv.Value.Count > 1)
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
         }
 
         private static List<string> FindSiblings(string folder, List<string> baseNames, string ext)
