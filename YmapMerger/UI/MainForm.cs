@@ -47,7 +47,7 @@ namespace YmapMerger.UI
         private bool _updateDeclined = false;
         private string _pendingUpdateTag = string.Empty;
         private string _pendingUpdateUrl = string.Empty;
-        private string _whatsNewText = string.Empty;
+        private string _whatsNewHtml = string.Empty;
         private LinkLabel? _lnkWhatsNew;
 
         public MainForm()
@@ -65,11 +65,12 @@ namespace YmapMerger.UI
         {
             if (_settings.LastSeenVersion == Updater.CurrentVersion) return;
 
-            _whatsNewText = await Updater.GetReleaseNotesAsync(Updater.CurrentVersion);
+            string fromVersion = _settings.LastSeenVersion;
             _settings.LastSeenVersion = Updater.CurrentVersion;
             _settings.Save();
 
-            if (!string.IsNullOrWhiteSpace(_whatsNewText))
+            _whatsNewHtml = await Updater.GetChangelogHtmlAsync(fromVersion, Updater.CurrentVersion);
+            if (!string.IsNullOrWhiteSpace(_whatsNewHtml))
             {
                 ShowWhatsNew();
                 if (_lnkWhatsNew != null) _lnkWhatsNew.Visible = true;
@@ -78,30 +79,28 @@ namespace YmapMerger.UI
 
         private void ShowWhatsNew()
         {
-            if (string.IsNullOrWhiteSpace(_whatsNewText)) return;
+            if (string.IsNullOrWhiteSpace(_whatsNewHtml)) return;
 
             var dlg = new Form
             {
                 Text = $"What's New in v{Updater.CurrentVersion}",
-                Size = new System.Drawing.Size(520, 400),
-                MinimumSize = new System.Drawing.Size(400, 300),
-                BackColor = BgMid,
+                Size = new System.Drawing.Size(500, 340),
+                MinimumSize = new System.Drawing.Size(380, 260),
+                BackColor = BgDark,
                 ForeColor = TextMain,
                 Font = new System.Drawing.Font("Segoe UI", 9f),
                 StartPosition = FormStartPosition.CenterParent,
             };
-            var txt = new RichTextBox
+            var browser = new System.Windows.Forms.WebBrowser
             {
                 Dock = DockStyle.Fill,
-                Text = _whatsNewText,
-                ReadOnly = true,
-                BackColor = BgDark,
-                ForeColor = TextMain,
-                BorderStyle = BorderStyle.None,
-                Font = new System.Drawing.Font("Segoe UI", 9.5f),
-                Padding = new Padding(8),
+                ScrollBarsEnabled = true,
+                IsWebBrowserContextMenuEnabled = false,
+                AllowWebBrowserDrop = false,
+                WebBrowserShortcutsEnabled = false,
             };
-            dlg.Controls.Add(txt);
+            browser.DocumentText = _whatsNewHtml;
+            dlg.Controls.Add(browser);
             dlg.ShowDialog(this);
         }
 

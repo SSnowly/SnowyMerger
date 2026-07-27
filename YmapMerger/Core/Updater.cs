@@ -1,57 +1,50 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
-using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Threading.Tasks;
-using System.Xml.Linq;
 
 namespace YmapMerger.Core
 {
     public static class Updater
     {
-        public const string CurrentVersion = "1.0.5";
+        public const string CurrentVersion = "1.0.6";
 
-        private const string ApiUrl =
-            "https://api.github.com/repos/SSnowly/SnowyMerger/releases/latest";
+        private const string ApiBase = "https://api.github.com/repos/SSnowly/SnowyMerger";
 
         public static async Task<(bool available, string tag, string downloadUrl)> CheckAsync()
         {
             try
             {
-                using var client = new HttpClient();
-                client.DefaultRequestHeaders.Add("User-Agent", "SnowyMerger-Updater");
-                var json = await client.GetStringAsync(ApiUrl).ConfigureAwait(false);
-
-                // Parse just tag_name and assets[0].browser_download_url from the JSON
-                // without pulling in a full JSON library.
-                string tag = ExtractJsonString(json, "tag_name");
+                var json = await GetAsync($"{ApiBase}/releases/latest").ConfigureAwait(false);
+                string tag = ExtractString(json, "tag_name");
                 string zipUrl = ExtractAssetUrl(json);
-
                 if (string.IsNullOrEmpty(tag) || string.IsNullOrEmpty(zipUrl))
                     return (false, string.Empty, string.Empty);
-
                 bool newer = IsNewer(tag.TrimStart('v'), CurrentVersion);
                 return (newer, tag, zipUrl);
             }
-            catch
-            {
-                return (false, string.Empty, string.Empty);
-            }
+            catch { return (false, string.Empty, string.Empty); }
         }
 
-        public static async Task<string> GetReleaseNotesAsync(string tag)
+        public static async Task<string> GetChangelogHtmlAsync(string fromVersion, string toVersion)
         {
             try
             {
-                using var client = new HttpClient();
-                client.DefaultRequestHeaders.Add("User-Agent", "SnowyMerger-Updater");
-                var json = await client.GetStringAsync(
-                    $"https://api.github.com/repos/SSnowly/SnowyMerger/releases/tags/v{tag}")
-                    .ConfigureAwait(false);
-                return ExtractJsonString(json, "body").Replace("\\r\\n", "\n").Replace("\\n", "\n");
+                // fromVersion empty = fresh install, nothing to show
+                if (string.IsNullOrEmpty(fromVersion)) return string.Empty;
+
+                var json = await GetAsync(
+                    $"{ApiBase}/compare/v{fromVersion}...v{toVersion}").ConfigureAwait(false);
+
+                var commits = ExtractCommitMessages(json);
+                if (commits.Count == 0) return string.Empty;
+
+                return BuildHtml(toVersion, commits);
             }
             catch { return string.Empty; }
         }
@@ -64,7 +57,6 @@ namespace YmapMerger.Core
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
             Directory.CreateDirectory(tempDir);
 
-            // Download
             using var client = new HttpClient();
             client.DefaultRequestHeaders.Add("User-Agent", "SnowyMerger-Updater");
             using var response = await client.GetAsync(zipUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
@@ -87,7 +79,6 @@ namespace YmapMerger.Core
 
             progress(100);
 
-            // Extract (overwrite existing files)
             using (var zip = ZipFile.OpenRead(zipPath))
                 foreach (var entry in zip.Entries)
                 {
@@ -98,12 +89,9 @@ namespace YmapMerger.Core
                 }
             File.Delete(zipPath);
 
-            // Drop and launch the updater bat
             string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
             string exeName = Process.GetCurrentProcess().ProcessName + ".exe";
             string batPath = Path.Combine(Path.GetTempPath(), "snowy_update.bat");
-
-            // Find the actual app files — may be in a sub-folder inside the zip
             string sourceDir = FindAppDir(tempDir);
 
             File.WriteAllText(batPath,
@@ -121,9 +109,80 @@ namespace YmapMerger.Core
             });
         }
 
+        private static async Task<string> GetAsync(string url)
+        {
+            using var client = new HttpClient();
+            client.DefaultRequestHeaders.Add("User-Agent", "SnowyMerger-Updater");
+            return await client.GetStringAsync(url).ConfigureAwait(false);
+        }
+
+        private static List<string> ExtractCommitMessages(string json)
+        {
+            var results = new List<string>();
+            int commitsStart = json.IndexOf("\"commits\":", StringComparison.Ordinal);
+            if (commitsStart < 0) return results;
+
+            int pos = commitsStart;
+            while (true)
+            {
+                // Find "message": within the commits block
+                int mi = json.IndexOf("\"message\":", pos, StringComparison.Ordinal);
+                if (mi < 0) break;
+                pos = mi + 10;
+
+                int q1 = json.IndexOf('"', pos);
+                if (q1 < 0) break;
+                pos = q1 + 1;
+
+                // Read until unescaped closing quote
+                var sb = new StringBuilder();
+                while (pos < json.Length)
+                {
+                    char c = json[pos++];
+                    if (c == '\\' && pos < json.Length)
+                    {
+                        char esc = json[pos++];
+                        switch (esc)
+                        {
+                            case 'n': sb.Append('\n'); break;
+                            case 'r': break;
+                            case '"': sb.Append('"'); break;
+                            case '\\': sb.Append('\\'); break;
+                            default: sb.Append(esc); break;
+                        }
+                    }
+                    else if (c == '"') break;
+                    else sb.Append(c);
+                }
+
+                string subject = sb.ToString().Split('\n')[0].Trim();
+                if (!string.IsNullOrWhiteSpace(subject))
+                    results.Add(subject);
+            }
+            return results;
+        }
+
+        private static string BuildHtml(string version, List<string> commits)
+        {
+            var sb = new StringBuilder();
+            sb.Append(@"<html><head><meta http-equiv='X-UA-Compatible' content='IE=11'>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #12121a; color: #e1e1e6; font-family: 'Segoe UI', sans-serif;
+       font-size: 13px; padding: 16px; line-height: 1.6; }
+h2 { font-size: 15px; font-weight: 600; color: #ffffff; margin-bottom: 14px; }
+ul { padding-left: 18px; }
+li { margin: 6px 0; color: #c8c8d0; }
+</style></head><body>");
+            sb.Append($"<h2>What's New in v{version}</h2><ul>");
+            foreach (var c in commits)
+                sb.Append($"<li>{WebUtility.HtmlEncode(c)}</li>");
+            sb.Append("</ul></body></html>");
+            return sb.ToString();
+        }
+
         private static string FindAppDir(string root)
         {
-            // If the zip contained a single sub-folder, use that; otherwise use root.
             var dirs = Directory.GetDirectories(root);
             if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0)
                 return dirs[0];
@@ -137,7 +196,7 @@ namespace YmapMerger.Core
             return string.Compare(remote, local, StringComparison.Ordinal) > 0;
         }
 
-        private static string ExtractJsonString(string json, string key)
+        private static string ExtractString(string json, string key)
         {
             string search = $"\"{key}\"";
             int ki = json.IndexOf(search, StringComparison.Ordinal);
@@ -153,10 +212,9 @@ namespace YmapMerger.Core
 
         private static string ExtractAssetUrl(string json)
         {
-            // Find "browser_download_url" inside the "assets" array
             int assets = json.IndexOf("\"assets\"", StringComparison.Ordinal);
             if (assets < 0) return string.Empty;
-            return ExtractJsonString(json.Substring(assets), "browser_download_url");
+            return ExtractString(json.Substring(assets), "browser_download_url");
         }
     }
 }
