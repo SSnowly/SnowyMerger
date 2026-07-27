@@ -46,10 +46,44 @@ namespace YmapMerger.UI
 
         private AppSettings _settings = new AppSettings();
 
+        private bool _updatePromptShown = false;
+
         public MainForm()
         {
             InitializeForm();
             LoadSettings();
+            Load += async (s, e) => await CheckForUpdateAsync();
+        }
+
+        private async Task CheckForUpdateAsync()
+        {
+            try
+            {
+                var (available, tag, url) = await Updater.CheckAsync();
+                if (!available || _updatePromptShown) return;
+                _updatePromptShown = true;
+
+                var result = MessageBox.Show(
+                    $"Snowy Merger {tag} is available (you have v{Updater.CurrentVersion}).\n\nInstall now?",
+                    "Update Available",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information);
+
+                if (result != DialogResult.Yes) return;
+
+                lblStatus.Text = "Downloading update...";
+                SetUiEnabled(false);
+
+                await Updater.DownloadAndInstallAsync(url, pct =>
+                {
+                    if (InvokeRequired)
+                        Invoke(new Action(() => { progressBar.Value = pct; lblStatus.Text = $"Downloading... {pct}%"; }));
+                    else { progressBar.Value = pct; lblStatus.Text = $"Downloading... {pct}%"; }
+                });
+
+                Application.Exit();
+            }
+            catch { /* silent — update is best-effort */ }
         }
 
         private void InitializeForm()
