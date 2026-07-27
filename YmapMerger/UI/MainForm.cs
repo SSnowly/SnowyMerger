@@ -39,7 +39,7 @@ namespace YmapMerger.UI
         private CheckedListBox lstConflicts;
         private Label lblConflictCount, lblStatus;
         private ProgressBar progressBar;
-        private RichTextBox txtLog;
+
 
         private static readonly string CacheDir = Path.Combine(
             AppDomain.CurrentDomain.BaseDirectory, "vanilla_cache");
@@ -55,8 +55,8 @@ namespace YmapMerger.UI
         private void InitializeForm()
         {
             Text = "Snowy Merger";
-            Size = new Size(980, 720);
-            MinimumSize = new Size(800, 600);
+            Size = new Size(980, 760);
+            MinimumSize = new Size(800, 650);
             BackColor = BgDark;
             Font = new Font("Segoe UI", 9f);
             ForeColor = TextMain;
@@ -149,7 +149,7 @@ namespace YmapMerger.UI
 
             Controls.Add(pnlRight);
 
-            var pnlBottom = Panel(0, 608, 980, 112, BgMid, AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+            var pnlBottom = Panel(0, 612, 980, 148, BgMid, AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
 
             btnMerge = new Button
             {
@@ -188,19 +188,6 @@ namespace YmapMerger.UI
             };
             pnlBottom.Controls.Add(lblStatus);
 
-            txtLog = new RichTextBox
-            {
-                Left = 12, Top = 82, Width = 956, Height = 24,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                BackColor = BgDark,
-                ForeColor = TextMuted,
-                ReadOnly = true,
-                Font = new Font("Consolas", 8f),
-                ScrollBars = RichTextBoxScrollBars.None,
-                BorderStyle = BorderStyle.None,
-                Multiline = false,
-            };
-            pnlBottom.Controls.Add(txtLog);
 
             Controls.Add(pnlBottom);
             Controls.Add(pnlTitle);
@@ -301,7 +288,6 @@ namespace YmapMerger.UI
         private void ScanConflicts()
         {
             lstConflicts.Items.Clear();
-            txtLog.Clear();
             string folder = txtMapsFolder.Text;
             if (!Directory.Exists(folder)) return;
 
@@ -347,7 +333,6 @@ namespace YmapMerger.UI
             if (!ValidateInputs()) return;
 
             SetUiEnabled(false);
-            txtLog.Clear();
             progressBar.Value = 0;
 
             try
@@ -570,9 +555,8 @@ namespace YmapMerger.UI
         private void Log(string msg, Color? color = null)
         {
             if (InvokeRequired) { Invoke(new Action(() => Log(msg, color))); return; }
-            txtLog.SelectionColor = color ?? TextMuted;
-            txtLog.AppendText(msg + "\n");
-            txtLog.ScrollToCaret();
+            lblStatus.ForeColor = color ?? TextMuted;
+            lblStatus.Text = msg;
         }
 
         private void LogUI(string msg, Color color) => Log(msg, color);
