@@ -12,7 +12,7 @@ namespace YmapMerger.Core
 {
     public static class Updater
     {
-        public const string CurrentVersion = "1.0.4";
+        public const string CurrentVersion = "1.0.5";
 
         private const string ApiUrl =
             "https://api.github.com/repos/SSnowly/SnowyMerger/releases/latest";
@@ -40,6 +40,20 @@ namespace YmapMerger.Core
             {
                 return (false, string.Empty, string.Empty);
             }
+        }
+
+        public static async Task<string> GetReleaseNotesAsync(string tag)
+        {
+            try
+            {
+                using var client = new HttpClient();
+                client.DefaultRequestHeaders.Add("User-Agent", "SnowyMerger-Updater");
+                var json = await client.GetStringAsync(
+                    $"https://api.github.com/repos/SSnowly/SnowyMerger/releases/tags/v{tag}")
+                    .ConfigureAwait(false);
+                return ExtractJsonString(json, "body").Replace("\\r\\n", "\n").Replace("\\n", "\n");
+            }
+            catch { return string.Empty; }
         }
 
         public static async Task DownloadAndInstallAsync(string zipUrl, Action<int> progress)

@@ -47,12 +47,62 @@ namespace YmapMerger.UI
         private bool _updateDeclined = false;
         private string _pendingUpdateTag = string.Empty;
         private string _pendingUpdateUrl = string.Empty;
+        private string _whatsNewText = string.Empty;
+        private LinkLabel? _lnkWhatsNew;
 
         public MainForm()
         {
             InitializeForm();
             LoadSettings();
-            Load += async (s, e) => await CheckForUpdateAsync();
+            Load += async (s, e) =>
+            {
+                await CheckWhatsNewAsync();
+                await CheckForUpdateAsync();
+            };
+        }
+
+        private async Task CheckWhatsNewAsync()
+        {
+            if (_settings.LastSeenVersion == Updater.CurrentVersion) return;
+
+            _whatsNewText = await Updater.GetReleaseNotesAsync(Updater.CurrentVersion);
+            _settings.LastSeenVersion = Updater.CurrentVersion;
+            _settings.Save();
+
+            if (!string.IsNullOrWhiteSpace(_whatsNewText))
+            {
+                ShowWhatsNew();
+                if (_lnkWhatsNew != null) _lnkWhatsNew.Visible = true;
+            }
+        }
+
+        private void ShowWhatsNew()
+        {
+            if (string.IsNullOrWhiteSpace(_whatsNewText)) return;
+
+            var dlg = new Form
+            {
+                Text = $"What's New in v{Updater.CurrentVersion}",
+                Size = new System.Drawing.Size(520, 400),
+                MinimumSize = new System.Drawing.Size(400, 300),
+                BackColor = BgMid,
+                ForeColor = TextMain,
+                Font = new System.Drawing.Font("Segoe UI", 9f),
+                StartPosition = FormStartPosition.CenterParent,
+            };
+            var txt = new RichTextBox
+            {
+                Dock = DockStyle.Fill,
+                Text = _whatsNewText,
+                ReadOnly = true,
+                BackColor = BgDark,
+                ForeColor = TextMain,
+                BorderStyle = BorderStyle.None,
+                Font = new System.Drawing.Font("Segoe UI", 9.5f),
+                Padding = new Padding(8),
+            };
+            dlg.Controls.Add(txt);
+            dlg.ShowDialog(this);
         }
 
         private async Task CheckForUpdateAsync()
@@ -123,6 +173,21 @@ namespace YmapMerger.UI
             lblTitle.Parent = pnlTitle;
             var lblSub = Lbl("FiveM map conflict resolver", 175, 18, 200, 18, TextMuted, 9f, FontStyle.Regular);
             lblSub.Parent = pnlTitle;
+
+            _lnkWhatsNew = new LinkLabel
+            {
+                Text = "What's New",
+                Left = 390, Top = 16, Width = 90, Height = 18,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = AccentBlue,
+                Font = new System.Drawing.Font("Segoe UI", 8.5f),
+                LinkColor = AccentBlue,
+                ActiveLinkColor = AccentHover,
+                Visible = false,
+            };
+            _lnkWhatsNew.LinkClicked += (s, e) => ShowWhatsNew();
+            _lnkWhatsNew.Parent = pnlTitle;
 
             var pnlLeft = Panel(0, 48, 310, 560, BgMid, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom);
 

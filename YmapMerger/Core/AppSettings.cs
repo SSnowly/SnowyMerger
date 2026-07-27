@@ -12,6 +12,7 @@ namespace YmapMerger.Core
         public string GtaPath { get; set; } = "";
         public string MapsFolder { get; set; } = "";
         public string OutputFolder { get; set; } = "";
+        public string LastSeenVersion { get; set; } = "";
 
         public static AppSettings Load()
         {
@@ -26,9 +27,10 @@ namespace YmapMerger.Core
                 string val = line.Substring(eq + 1).Trim();
                 switch (key)
                 {
-                    case "GtaPath":     s.GtaPath = val; break;
-                    case "MapsFolder":  s.MapsFolder = val; break;
-                    case "OutputFolder": s.OutputFolder = val; break;
+                    case "GtaPath":          s.GtaPath = val; break;
+                    case "MapsFolder":       s.MapsFolder = val; break;
+                    case "OutputFolder":     s.OutputFolder = val; break;
+                    case "LastSeenVersion":  s.LastSeenVersion = val; break;
                 }
             }
             return s;
@@ -41,6 +43,7 @@ namespace YmapMerger.Core
                 $"GtaPath={GtaPath}",
                 $"MapsFolder={MapsFolder}",
                 $"OutputFolder={OutputFolder}",
+                $"LastSeenVersion={LastSeenVersion}",
             });
         }
     }
