@@ -412,11 +412,9 @@ namespace YmapMerger.UI
             string folder = txtMapsFolder.Text;
             if (!Directory.Exists(folder)) return;
 
-            var allYmaps = Directory.GetFiles(folder, "*.ymap", SearchOption.AllDirectories)
+            var fxapFiles = Directory.GetFiles(folder, "*.ymap", SearchOption.AllDirectories)
                 .Concat(Directory.GetFiles(folder, "*.ymap.xml", SearchOption.AllDirectories))
-                .ToList();
-
-            var fxapFiles = allYmaps.Where(YmapLoader.IsFxapProtected).ToList();
+                .Where(YmapLoader.IsFxapProtected).ToList();
             if (fxapFiles.Count > 0)
             {
                 var lines = fxapFiles.Select(p =>
@@ -436,10 +434,10 @@ namespace YmapMerger.UI
             foreach (var c in conflicts)
                 lstConflicts.Items.Add(new ConflictEntry(c.Name, c.Paths), true);
 
-            int total = allYmaps.Count;
+            int total = MergeRunner.CountSupportedFiles(folder);
             lblConflictCount.Text = conflicts.Count > 0
-                ? $"{conflicts.Count} conflict{(conflicts.Count != 1 ? "s" : "")} found  ({total} ymaps scanned)"
-                : $"No conflicts found  ({total} ymaps scanned)";
+                ? $"{conflicts.Count} conflict{(conflicts.Count != 1 ? "s" : "")} found  ({total} files scanned)"
+                : $"No conflicts found  ({total} files scanned)";
 
             lblConflictCount.ForeColor = conflicts.Count > 0 ? Orange : Teal;
         }

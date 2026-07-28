@@ -20,19 +20,48 @@ namespace YmapMerger.Core
         private static readonly string CacheDir = Path.Combine(
             AppDomain.CurrentDomain.BaseDirectory, "vanilla_cache");
 
+        private static readonly string[] SupportedPatterns = new[]
+        {
+            "*.ymap", "*.ymap.xml",
+            "*.ybn", "*.ydr",
+            "*.ymt", "*.meta", "water.xml",
+            "heightmap.dat",
+        };
+
         public static List<MergeConflictEntry> ScanConflicts(string modFolder)
         {
             if (!Directory.Exists(modFolder)) return new List<MergeConflictEntry>();
 
-            var allYmaps = Directory.GetFiles(modFolder, "*.ymap", SearchOption.AllDirectories)
-                .Concat(Directory.GetFiles(modFolder, "*.ymap.xml", SearchOption.AllDirectories));
+            var allFiles = SupportedPatterns
+                .SelectMany(p => Directory.GetFiles(modFolder, p, SearchOption.AllDirectories));
 
-            return allYmaps
-                .GroupBy(p => Path.GetFileNameWithoutExtension(p).Replace(".ymap", ""), StringComparer.OrdinalIgnoreCase)
+            return allFiles
+                .GroupBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
                 .Where(g => g.Count() > 1)
                 .OrderBy(g => g.Key)
                 .Select(g => new MergeConflictEntry(g.Key, g.ToList()))
                 .ToList();
+        }
+
+        public static int CountSupportedFiles(string modFolder)
+        {
+            if (!Directory.Exists(modFolder)) return 0;
+            return SupportedPatterns
+                .SelectMany(p => Directory.GetFiles(modFolder, p, SearchOption.AllDirectories))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+        }
+
+        private static bool IsYmap(string name) =>
+            name.EndsWith(".ymap", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".ymap.xml", StringComparison.OrdinalIgnoreCase);
+
+        private static string YmapBaseName(string fileName)
+        {
+            string noExt = Path.GetFileNameWithoutExtension(fileName);
+            if (noExt.EndsWith(".ymap", StringComparison.OrdinalIgnoreCase))
+                noExt = noExt.Substring(0, noExt.Length - 5);
+            return noExt;
         }
 
         public static async Task RunAsync(
@@ -44,12 +73,29 @@ namespace YmapMerger.Core
             Action<string> status,
             Action<int> progress)
         {
-            var allBaseNames = selected.Select(c => c.Name).ToList();
+            var ymapSelected = selected.Where(c => IsYmap(c.Name)).ToList();
+            var ybnSelected  = selected.Where(c => c.Name.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase)).ToList();
+            var ydrSelected  = selected.Where(c => c.Name.EndsWith(".ydr", StringComparison.OrdinalIgnoreCase)).ToList();
+            var specialSelectedNames = new HashSet<string>(
+                selected.Where(c => !IsYmap(c.Name) &&
+                                    !c.Name.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase) &&
+                                    !c.Name.EndsWith(".ydr", StringComparison.OrdinalIgnoreCase))
+                        .Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
 
-            var allYbns = FindSiblings(modFolder, allBaseNames, ".ybn")
+            var allBaseNames = ymapSelected.Select(c => YmapBaseName(c.Name)).ToList();
+
+            // ybn: siblings of ymap conflicts + directly selected ybn
+            var siblingYbns = FindSiblings(modFolder, allBaseNames, ".ybn");
+            var directYbns  = ybnSelected.SelectMany(c => c.Paths);
+            var allYbns = siblingYbns.Concat(directYbns)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-            var allYdrs = FindSiblings(modFolder, allBaseNames, ".ydr")
+
+            var siblingYdrs = FindSiblings(modFolder, allBaseNames, ".ydr");
+            var directYdrs  = ydrSelected.SelectMany(c => c.Paths);
+            var allYdrs = siblingYdrs.Concat(directYdrs)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
@@ -81,9 +127,9 @@ namespace YmapMerger.Core
             var finalYmaps = new Dictionary<string, List<CEntityDef>>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
-                foreach (var entry in selected)
+                foreach (var entry in ymapSelected)
                 {
-                    string name = entry.Name;
+                    string name = YmapBaseName(entry.Name);
                     status($"Merging {name}...");
 
                     string? vPath = extractResult.GetPath(name, ".ymap");
@@ -184,8 +230,13 @@ namespace YmapMerger.Core
 
             await Task.Run(() =>
             {
-                var special = ScanSpecialConflicts(modFolder,
+                var allSpecial = ScanSpecialConflicts(modFolder,
                     new[] { "*.ymt", "*.meta", "water.xml", "heightmap.dat" });
+
+                // Only process special files the user selected (or all if none were shown as options)
+                var special = specialSelectedNames.Count > 0
+                    ? allSpecial.Where(kv => specialSelectedNames.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)
+                    : allSpecial;
 
                 foreach (var kv in special)
                 {
