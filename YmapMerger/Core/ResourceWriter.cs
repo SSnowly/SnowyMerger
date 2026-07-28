@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using YmapMerger.Core;
 using YmapMerger.Models;
 
 namespace YmapMerger.Core
@@ -12,7 +13,7 @@ namespace YmapMerger.Core
     {
         public static void WriteResource(
             string outputDir,
-            Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla)> mergedYmaps,
+            Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights)> mergedYmaps,
             Dictionary<string, YbnMergeResult> mergedYbns,
             YdrMergeResult mergedYdrs,
             YmtMergeResult mergedYmts = null,
@@ -25,7 +26,7 @@ namespace YmapMerger.Core
 
             foreach (var kvp in mergedYmaps)
             {
-                byte[] ymapBytes = BuildYmap(kvp.Value.entities, kvp.Value.vanilla, kvp.Key);
+                byte[] ymapBytes = BuildYmap(kvp.Value.entities, kvp.Value.vanilla, kvp.Value.lodLights, kvp.Value.distLodLights, kvp.Key);
                 File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ymap"), ymapBytes);
             }
 
@@ -75,7 +76,7 @@ namespace YmapMerger.Core
             return "EXTRA_CONTENT_FILE";
         }
 
-        private static byte[] BuildYmap(List<CEntityDef> entities, YmapFile? vanilla, string name = "merged")
+        private static byte[] BuildYmap(List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights, string name = "merged")
         {
             // Build hash → merged index so we can remap parentIndex.
             var mergedIndex = new Dictionary<uint, int>();
@@ -120,7 +121,52 @@ namespace YmapMerger.Core
 
             ymap.AllEntities = allEntities.ToArray();
             ymap.RootEntities = allEntities.Where(e => e._CEntityDef.parentIndex < 0).ToArray();
-            ymap.CMapData = ComputeMapData(allEntities);
+            ymap.CMapData = allEntities.Count > 0
+                ? ComputeMapData(allEntities)
+                : vanilla != null ? vanilla.CMapData : new CMapData();
+
+            // Apply merged LODLights
+            if (lodLights != null && lodLights.Count > 0)
+            {
+                var ll = new YmapLODLights();
+                ll.Ymap = ymap;
+                ll.LodLights = lodLights.Select(e =>
+                {
+                    var l = new YmapLODLight();
+                    l.Direction = new Vector3(e.Direction.x, e.Direction.y, e.Direction.z);
+                    l.Falloff = e.Falloff;
+                    l.FalloffExponent = e.FalloffExponent;
+                    l.TimeAndStateFlags = e.TimeAndStateFlags;
+                    l.Hash = e.Hash;
+                    l.ConeInnerAngle = e.ConeInnerAngle;
+                    l.ConeOuterAngleOrCapExt = e.ConeOuterAngleOrCapExt;
+                    l.CoronaIntensity = e.CoronaIntensity;
+                    return l;
+                }).ToArray();
+                ymap.LODLights = ll;
+            }
+            else if (lodLights == null && vanilla?.LODLights != null)
+            {
+                ymap.LODLights = vanilla.LODLights;
+            }
+            // empty list → LODLights stays null → 0 lights in output
+
+            // Apply merged DistantLODLights
+            if (distLodLights != null && distLodLights.Count > 0)
+            {
+                var dll = new YmapDistantLODLights();
+                if (vanilla?.DistantLODLights != null)
+                    dll.CDistantLODLight = vanilla.DistantLODLights.CDistantLODLight;
+                dll.positions = distLodLights.Select(e => e.Position).ToArray();
+                dll.colours   = distLodLights.Select(e => e.Colour).ToArray();
+                ymap.DistantLODLights = dll;
+            }
+            else if (distLodLights == null && vanilla?.DistantLODLights != null)
+            {
+                ymap.DistantLODLights = vanilla.DistantLODLights;
+            }
+            // empty list → DistantLODLights stays null → 0 distant lights in output
+
             return ymap.Save();
         }
 

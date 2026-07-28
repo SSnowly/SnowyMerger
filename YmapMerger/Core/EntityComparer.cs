@@ -8,9 +8,9 @@ namespace YmapMerger.Core
     {
         public static uint ComputeHash(ref CEntityDef e)
         {
-            uint xh = (uint)(e.position.X * 100);
-            uint yh = (uint)(e.position.Y * 100);
-            uint zh = (uint)(e.position.Z * 100);
+            uint xh = (uint)(int)(e.position.X * 100);
+            uint yh = (uint)(int)(e.position.Y * 100);
+            uint zh = (uint)(int)(e.position.Z * 100);
             return (e.archetypeName.Hash ^ xh ^ yh ^ zh) & 0xFFFFFFFF;
         }
 

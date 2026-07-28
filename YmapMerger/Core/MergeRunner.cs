@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using YmapMerger.Models;
+using static YmapMerger.Models.LODLightDiffKind;
 
 namespace YmapMerger.Core
 {
@@ -124,7 +125,7 @@ namespace YmapMerger.Core
 
             progress(25);
 
-            var finalYmaps = new Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla)>(StringComparer.OrdinalIgnoreCase);
+            var finalYmaps = new Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights)>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
                 foreach (var entry in ymapSelected)
@@ -135,7 +136,9 @@ namespace YmapMerger.Core
                     string? vPath = extractResult.GetPath(name, ".ymap");
                     YmapFile? vanilla = vPath != null ? YmapLoader.Load(vPath) : null;
 
-                    var allDiffs = new List<List<EntityDiff>>();
+                    var allDiffs        = new List<List<EntityDiff>>();
+                    var allLodDiffs     = new List<List<LODLightDiff>>();
+                    var allDistLodDiffs = new List<List<DistantLODLightDiff>>();
                     foreach (var path in entry.Paths)
                     {
                         if (YmapLoader.IsFxapProtected(path))
@@ -143,17 +146,25 @@ namespace YmapMerger.Core
                             log($"  [{name}] {Path.GetFileName(path)} ({ResourceWriter.GetResourceName(path)}) is FXAP-protected, skipping");
                             continue;
                         }
-                        var custom = YmapLoader.Load(path);
-                        var diffs = YmapDiffer.Diff(custom, vanilla);
+                        var custom       = YmapLoader.Load(path);
+                        var diffs        = YmapDiffer.Diff(custom, vanilla);
+                        var lodDiffs     = YmapDiffer.DiffLODLights(custom, vanilla);
+                        var distLodDiffs = YmapDiffer.DiffDistantLODLights(custom, vanilla);
                         allDiffs.Add(diffs);
-                        log($"  {name} ({ResourceWriter.GetResourceName(path)}): +{diffs.Count(d => d.Kind == DiffKind.Added)} ~{diffs.Count(d => d.Kind == DiffKind.Modified)} -{diffs.Count(d => d.Kind == DiffKind.Removed)}");
+                        allLodDiffs.Add(lodDiffs);
+                        allDistLodDiffs.Add(distLodDiffs);
+                        int lodA = lodDiffs.Count(d => d.Kind == Added);
+                        int lodR = lodDiffs.Count(d => d.Kind == Removed);
+                        int dlA  = distLodDiffs.Count(d => d.Kind == Added);
+                        int dlR  = distLodDiffs.Count(d => d.Kind == Removed);
+                        string lodSuffix  = (lodA + lodR) > 0 ? $"  lights:+{lodA}-{lodR}" : "";
+                        string dlodSuffix = (dlA  + dlR)  > 0 ? $"  distlights:+{dlA}-{dlR}" : "";
+                        log($"  {name} ({ResourceWriter.GetResourceName(path)}): +{diffs.Count(d => d.Kind == DiffKind.Added)} ~{diffs.Count(d => d.Kind == DiffKind.Modified)} -{diffs.Count(d => d.Kind == DiffKind.Removed)}{lodSuffix}{dlodSuffix}");
                     }
 
                     if (allDiffs.Count == 0) continue;
 
-                    // If every mod produced zero changes vs vanilla, the file is identical
-                    // in all mods — skip it so the game uses the vanilla version instead.
-                    if (allDiffs.All(d => d.Count == 0))
+                    if (allDiffs.All(d => d.Count == 0) && allLodDiffs.All(d => d.Count == 0) && allDistLodDiffs.All(d => d.Count == 0))
                     {
                         log($"  [{name}] no changes vs vanilla in any mod — skipping");
                         continue;
@@ -168,8 +179,78 @@ namespace YmapMerger.Core
                         running = r.Entities.Select(e => { var ec = e; return new EntityDiff(DiffKind.Added, ec, EntityComparer.ComputeHash(ref ec)); }).ToList();
                     }
 
+                    // Merge LODLights: start from vanilla, apply each mod's diffs (last wins).
+                    // If vanilla had 0 lights and a mod ships 0 lights, treat as explicit clear.
+                    List<LODLightEntry>? mergedLodLights = null;
+                    if (allLodDiffs.Any(d => d.Count > 0))
+                    {
+                        bool vanillaHadLights = (vanilla?.LODLights?.hash?.Length ?? 0) > 0;
+                        var lodState = new Dictionary<uint, LODLightEntry?>();
+                        if (vanilla?.LODLights?.hash != null)
+                            for (int i = 0; i < vanilla.LODLights.hash.Length; i++)
+                            {
+                                var e = YmapDiffer.ExtractLODLightEntry(vanilla.LODLights, i);
+                                lodState[e.Hash] = e;
+                            }
+
+                        for (int mi = 0; mi < allLodDiffs.Count; mi++)
+                        {
+                            if (!vanillaHadLights && allLodDiffs[mi].Count == 0)
+                            {
+                                log($"  [{name}] mod {mi + 1} ships empty LODLights — clearing {lodState.Count} accumulated light(s)");
+                                lodState.Clear();
+                            }
+                            else
+                            {
+                                foreach (var d in allLodDiffs[mi])
+                                {
+                                    if (d.Kind == Removed) lodState[d.Hash] = null;
+                                    else lodState[d.Hash] = d.Entry;
+                                }
+                            }
+                        }
+
+                        mergedLodLights = new List<LODLightEntry>();
+                        foreach (var kv in lodState)
+                            if (kv.Value != null) mergedLodLights.Add(kv.Value.Value);
+                    }
+
+                    // Merge DistantLODLights: same pattern, keyed by quantized position.
+                    List<DistantLODLightEntry>? mergedDistLodLights = null;
+                    if (allDistLodDiffs.Any(d => d.Count > 0))
+                    {
+                        bool vanillaHadDistLights = (vanilla?.DistantLODLights?.positions?.Length ?? 0) > 0;
+                        var distState = new Dictionary<(int, int, int), DistantLODLightEntry?>();
+                        if (vanilla?.DistantLODLights?.positions != null)
+                        {
+                            foreach (var kv in YmapDiffer.BuildDistantLODLightMap(vanilla.DistantLODLights))
+                                distState[kv.Key] = kv.Value;
+                        }
+
+                        for (int mi = 0; mi < allDistLodDiffs.Count; mi++)
+                        {
+                            if (!vanillaHadDistLights && allDistLodDiffs[mi].Count == 0)
+                            {
+                                log($"  [{name}] mod {mi + 1} ships empty DistantLODLights — clearing {distState.Count} accumulated distant light(s)");
+                                distState.Clear();
+                            }
+                            else
+                            {
+                                foreach (var d in allDistLodDiffs[mi])
+                                {
+                                    if (d.Kind == Removed) distState[d.Key] = null;
+                                    else distState[d.Key] = d.Entry;
+                                }
+                            }
+                        }
+
+                        mergedDistLodLights = new List<DistantLODLightEntry>();
+                        foreach (var kv in distState)
+                            if (kv.Value != null) mergedDistLodLights.Add(kv.Value.Value);
+                    }
+
                     var mergedEntities = running.Select(d => d.Entity).ToList();
-                    finalYmaps[name] = (mergedEntities, vanilla);
+                    finalYmaps[name] = (mergedEntities, vanilla, mergedLodLights, mergedDistLodLights);
                     log($"[ok] {name}: {mergedEntities.Count} entities");
                 }
             });
