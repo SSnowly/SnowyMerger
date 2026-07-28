@@ -1,4 +1,5 @@
 using CodeWalker.GameFiles;
+using System;
 using System.Collections.Generic;
 using YmapMerger.Models;
 
@@ -32,7 +33,7 @@ namespace YmapMerger.Core
                 {
                     var veCopy = ve;
                     if (!EntityComparer.RotationsEqual(ce.rotation, veCopy.rotation)
-                        || ce.lodDist != veCopy.lodDist
+                        || Math.Abs(ce.lodDist - veCopy.lodDist) > 0.01f
                         || ce.flags != veCopy.flags)
                     {
                         result.Add(new EntityDiff(DiffKind.Modified, ce, h, ve));

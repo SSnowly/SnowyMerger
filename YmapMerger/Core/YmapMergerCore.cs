@@ -65,10 +65,7 @@ namespace YmapMerger.Core
                             result.Conflicts.Add(conflict);
                             entities[diff.EntityHash] = conflict.Resolved;
                         }
-                        else
-                        {
-                            entities[diff.EntityHash] = diff.Entity;
-                        }
+                        // else: entity was removed by mod A — don't re-add a modification of a deleted entity
                         break;
                     case DiffKind.Removed:
                         entities.Remove(diff.EntityHash);
