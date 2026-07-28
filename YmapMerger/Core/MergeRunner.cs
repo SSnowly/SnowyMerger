@@ -124,7 +124,7 @@ namespace YmapMerger.Core
 
             progress(25);
 
-            var finalYmaps = new Dictionary<string, List<CEntityDef>>(StringComparer.OrdinalIgnoreCase);
+            var finalYmaps = new Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla)>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
                 foreach (var entry in ymapSelected)
@@ -151,6 +151,14 @@ namespace YmapMerger.Core
 
                     if (allDiffs.Count == 0) continue;
 
+                    // If every mod produced zero changes vs vanilla, the file is identical
+                    // in all mods — skip it so the game uses the vanilla version instead.
+                    if (allDiffs.All(d => d.Count == 0))
+                    {
+                        log($"  [{name}] no changes vs vanilla in any mod — skipping");
+                        continue;
+                    }
+
                     var running = allDiffs[0];
                     for (int i = 1; i < allDiffs.Count; i++)
                     {
@@ -160,8 +168,9 @@ namespace YmapMerger.Core
                         running = r.Entities.Select(e => { var ec = e; return new EntityDiff(DiffKind.Added, ec, EntityComparer.ComputeHash(ref ec)); }).ToList();
                     }
 
-                    finalYmaps[name] = running.Select(d => d.Entity).ToList();
-                    log($"[ok] {name}: {finalYmaps[name].Count} entities");
+                    var mergedEntities = running.Select(d => d.Entity).ToList();
+                    finalYmaps[name] = (mergedEntities, vanilla);
+                    log($"[ok] {name}: {mergedEntities.Count} entities");
                 }
             });
 

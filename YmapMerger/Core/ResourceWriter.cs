@@ -12,7 +12,7 @@ namespace YmapMerger.Core
     {
         public static void WriteResource(
             string outputDir,
-            Dictionary<string, List<CEntityDef>> mergedYmaps,
+            Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla)> mergedYmaps,
             Dictionary<string, YbnMergeResult> mergedYbns,
             YdrMergeResult mergedYdrs,
             YmtMergeResult mergedYmts = null,
@@ -25,7 +25,7 @@ namespace YmapMerger.Core
 
             foreach (var kvp in mergedYmaps)
             {
-                byte[] ymapBytes = BuildYmap(kvp.Value, kvp.Key);
+                byte[] ymapBytes = BuildYmap(kvp.Value.entities, kvp.Value.vanilla, kvp.Key);
                 File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ymap"), ymapBytes);
             }
 
@@ -75,22 +75,51 @@ namespace YmapMerger.Core
             return "EXTRA_CONTENT_FILE";
         }
 
-        private static byte[] BuildYmap(List<CEntityDef> entities, string name = "merged")
+        private static byte[] BuildYmap(List<CEntityDef> entities, YmapFile? vanilla, string name = "merged")
         {
+            // Build hash → merged index so we can remap parentIndex.
+            var mergedIndex = new Dictionary<uint, int>();
+            for (int i = 0; i < entities.Count; i++)
+            {
+                var ec = entities[i];
+                uint h = EntityComparer.ComputeHash(ref ec);
+                if (!mergedIndex.ContainsKey(h)) mergedIndex[h] = i;
+            }
+
+            // From vanilla, build child-hash → parent-hash so we can restore LOD links.
+            var parentOf = new Dictionary<uint, uint>();
+            if (vanilla?.CEntityDefs != null)
+            {
+                var vd = vanilla.CEntityDefs;
+                var vhash = new uint[vd.Length];
+                for (int i = 0; i < vd.Length; i++) { var vc = vd[i]; vhash[i] = EntityComparer.ComputeHash(ref vc); }
+                for (int i = 0; i < vd.Length; i++)
+                {
+                    int p = vd[i].parentIndex;
+                    if (p >= 0 && p < vd.Length && !parentOf.ContainsKey(vhash[i]))
+                        parentOf[vhash[i]] = vhash[p];
+                }
+            }
+
             var ymap = new YmapFile();
             ymap.Name = name + ".ymap";
             var allEntities = new List<YmapEntityDef>(entities.Count);
             for (int i = 0; i < entities.Count; i++)
             {
                 var def = entities[i];
-                // Parent indices reference positions within the original ymap's entity list.
-                // After merging across multiple ymaps those indices are meaningless, so clear
-                // them so the game doesn't follow stale links.
-                def.parentIndex = -1;
+                var defCopy = def;
+                uint h = EntityComparer.ComputeHash(ref defCopy);
+
+                if (parentOf.TryGetValue(h, out uint ph) && mergedIndex.TryGetValue(ph, out int newP))
+                    def.parentIndex = newP;
+                else
+                    def.parentIndex = -1;
+
                 allEntities.Add(new YmapEntityDef(ymap, i, ref def));
             }
+
             ymap.AllEntities = allEntities.ToArray();
-            ymap.RootEntities = allEntities.ToArray(); // safe: all parentIndex == -1
+            ymap.RootEntities = allEntities.Where(e => e._CEntityDef.parentIndex < 0).ToArray();
             ymap.CMapData = ComputeMapData(allEntities);
             return ymap.Save();
         }
