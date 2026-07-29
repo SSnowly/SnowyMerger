@@ -14,7 +14,7 @@ namespace YmapMerger.Core
         public static void WriteResource(
             string outputDir,
             Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights)> mergedYmaps,
-            Dictionary<string, YbnMergeResult> mergedYbns,
+            Dictionary<string, byte[]> mergedYbns,
             YdrMergeResult mergedYdrs,
             YmtMergeResult mergedYmts = null,
             MetaFileMergeResult mergedMetas = null,
@@ -31,14 +31,15 @@ namespace YmapMerger.Core
             }
 
             foreach (var kvp in mergedYbns)
-            {
-                byte[] ybnBytes = BuildYbn(kvp.Value);
-                File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ybn"), ybnBytes);
-            }
+                File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ybn"), kvp.Value);
+
+            foreach (var kvp in mergedYdrs.Merged)
+                File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ydr"), kvp.Value);
 
             foreach (var kvp in mergedYdrs.Winners)
             {
-                File.Copy(kvp.Value, Path.Combine(streamDir, kvp.Key + ".ydr"), overwrite: true);
+                if (!mergedYdrs.Merged.ContainsKey(kvp.Key))
+                    File.Copy(kvp.Value, Path.Combine(streamDir, kvp.Key + ".ydr"), overwrite: true);
             }
 
             if (mergedYmts != null)
@@ -168,18 +169,6 @@ namespace YmapMerger.Core
             // empty list → DistantLODLights stays null → 0 distant lights in output
 
             return ymap.Save();
-        }
-
-        private static byte[] BuildYbn(YbnMergeResult merged)
-        {
-            var ybn = new YbnFile();
-            var composite = new BoundComposite();
-            composite.Children = new ResourcePointerArray64<Bounds>();
-            composite.Children.data_items = merged.Children.ToArray();
-            composite.UpdateChildrenBounds();
-            composite.BuildBVH();
-            ybn.Bounds = composite;
-            return ybn.Save();
         }
 
         private static CMapData ComputeMapData(List<YmapEntityDef> entities)

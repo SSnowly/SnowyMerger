@@ -257,7 +257,7 @@ namespace YmapMerger.Core
 
             progress(55);
 
-            var finalYbns = new Dictionary<string, YbnMergeResult>(StringComparer.OrdinalIgnoreCase);
+            var finalYbns = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
                 foreach (var kv in allYbns.Where(kv => kv.Value.Count > 1))
@@ -265,26 +265,23 @@ namespace YmapMerger.Core
                     string name = kv.Key;
                     status($"Merging {name}.ybn...");
                     string? vPath = extractResult.GetPath(name, ".ybn");
-                    YbnFile? vanilla = vPath != null ? LoadYbn(vPath) : null;
-
-                    var ybnA = LoadYbn(kv.Value[0]);
-                    if (ybnA == null) { log($"  [{name}.ybn] load failed, skipped"); continue; }
-                    var diffsA = YbnDiffer.Diff(ybnA, vanilla);
-                    var running = YbnDiffer.Merge(diffsA, new List<BoundChildDiff>(), vanilla);
-                    for (int i = 1; i < kv.Value.Count; i++)
+                    try
                     {
-                        var diffsNext = YbnDiffer.Diff(LoadYbn(kv.Value[i])!, vanilla);
-                        var tempYbn = new YbnFile();
-                        var tempComp = new BoundComposite();
-                        tempComp.Children = new ResourcePointerArray64<Bounds>();
-                        tempComp.Children.data_items = running.Children.ToArray();
-                        tempYbn.Bounds = tempComp;
-                        running = YbnDiffer.Merge(YbnDiffer.Diff(tempYbn, vanilla), diffsNext, vanilla);
-                        if (running.Conflicts.Count > 0)
-                            log($"  [{name}.ybn] {running.Conflicts.Count} bound conflict(s)");
+                        var merged = YbnDiffer.MergeYbn(vPath, kv.Value, msg => log(msg));
+                        if (merged != null)
+                        {
+                            finalYbns[name] = merged;
+                            log($"[ok] {name}.ybn merged");
+                        }
+                        else
+                        {
+                            log($"  [{name}.ybn] merge returned null, skipped");
+                        }
                     }
-                    finalYbns[name] = running;
-                    log($"[ok] {name}.ybn: {running.Children.Count} children");
+                    catch (Exception ex)
+                    {
+                        log($"  [{name}.ybn] merge failed: {ex.Message}");
+                    }
                 }
             });
 
@@ -298,16 +295,33 @@ namespace YmapMerger.Core
                     string name = kv.Key;
                     status($"Merging {name}.ydr...");
                     string? vPath = extractResult.GetPath(name, ".ydr");
+
+                    try
+                    {
+                        var mergedBytes = YdrDiffer.MergeDrawable(vPath, kv.Value, msg => log(msg));
+                        if (mergedBytes != null)
+                        {
+                            finalYdrs.Merged[name] = mergedBytes;
+                            log($"[ok] {name}.ydr model-merge done");
+                            continue;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        log($"  [{name}.ydr] model merge failed ({ex.Message}), falling back to last-wins");
+                    }
+
+                    // fallback: last-wins whole-file copy
                     var diffsA = new List<YdrDiff> { YdrDiffer.Diff(kv.Value[0], vPath) };
                     var diffsB = kv.Value.Skip(1).Select(p => YdrDiffer.Diff(p, vPath)).ToList();
-                    var merged = YdrDiffer.Merge(diffsA, diffsB);
-                    foreach (var kvw in merged.Winners) finalYdrs.Winners[kvw.Key] = kvw.Value;
-                    foreach (var c in merged.Conflicts)
+                    var fallback = YdrDiffer.Merge(diffsA, diffsB);
+                    foreach (var kvw in fallback.Winners) finalYdrs.Winners[kvw.Key] = kvw.Value;
+                    foreach (var c in fallback.Conflicts)
                     {
                         finalYdrs.Conflicts.Add(c);
-                        log($"  [{name}.ydr] both mods changed, last wins");
+                        log($"  [{name}.ydr] conflict — last mod wins");
                     }
-                    log($"[ok] {name}.ydr resolved");
+                    log($"[ok] {name}.ydr resolved (last-wins fallback)");
                 }
             });
 

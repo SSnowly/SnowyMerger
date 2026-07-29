@@ -43,6 +43,8 @@ namespace YmapMerger.Models
     {
         public Dictionary<string, string> Winners { get; } = new(System.StringComparer.OrdinalIgnoreCase);
         public List<(string name, string pathA, string pathB)> Conflicts { get; } = new();
+        // Model-level merged drawables (preferred over Winners when present)
+        public Dictionary<string, byte[]> Merged { get; } = new(System.StringComparer.OrdinalIgnoreCase);
     }
 
     public class MetaFileMergeResult
