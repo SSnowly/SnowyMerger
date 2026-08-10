@@ -15,11 +15,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # The solution references CodeWalker.Core at ..\CodeWalker\ (one level above the repo
-      # root). Clone it there so the project reference resolves during build.
+      # Project references resolve relative to the repo root: ..\CodeWalker and ..\MewUI
       - name: Clone CodeWalker
-        run: |
-          git clone --depth=1 https://github.com/dexyfex/CodeWalker.git "${{ github.workspace }}\..\CodeWalker"
+        run: git clone --depth=1 https://github.com/dexyfex/CodeWalker.git "${{ github.workspace }}\..\CodeWalker"
+
+      - name: Clone MewUI
+        run: git clone --depth=1 https://github.com/aprillz/MewUI.git "${{ github.workspace }}\..\MewUI"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -36,7 +37,7 @@ jobs:
         id: bundle
         shell: pwsh
         run: |
-          $out  = "YmapMerger\bin\Release\net48"
+          $out  = "YmapMerger\bin\Release\net8.0"
           $name = "SnowyMerger-${{ github.ref_name }}.zip"
 
           $items = Get-ChildItem $out | Where-Object {

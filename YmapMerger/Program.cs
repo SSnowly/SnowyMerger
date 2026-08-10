@@ -1,8 +1,9 @@
 using System;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
+using Aprillz.MewUI;
 using YmapMerger.Core;
 using YmapMerger.UI;
 
@@ -10,20 +11,23 @@ namespace YmapMerger
 {
     internal static class Program
     {
-        [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
-        [DllImport("kernel32.dll")] static extern bool FreeConsole();
-
         [STAThread]
-        static void Main(string[] args)
+        static async Task Main(string[] args)
         {
-            string? gta = Arg(args, "-g", "--gta");
-            string? input = Arg(args, "-i", "--input");
+            if (OperatingSystem.IsWindows())
+            {
+                Thread.CurrentThread.SetApartmentState(ApartmentState.Unknown);
+                Thread.CurrentThread.SetApartmentState(ApartmentState.STA);
+            }
+
+            string? gta    = Arg(args, "-g", "--gta");
+            string? input  = Arg(args, "-i", "--input");
             string? output = Arg(args, "-o", "--output");
 
             if (gta != null && input != null && output != null)
             {
                 AttachConsole(-1);
-                RunCli(gta, input, output).GetAwaiter().GetResult();
+                await RunCliAsync(gta, input, output);
                 FreeConsole();
                 return;
             }
@@ -36,12 +40,23 @@ namespace YmapMerger
                 return;
             }
 
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            Win32Platform.Register();
+
+            if (args.Any(a => a is "--gdi"))
+                GdiBackend.Register();
+            else
+                Direct2DBackend.Register();
+
+            Application.DispatcherUnhandledException += e =>
+            {
+                Console.WriteLine(e.Exception.ToString());
+                e.Handled = true;
+            };
+
+            Application.Run(new MainWindow().Build());
         }
 
-        private static async Task RunCli(string gta, string input, string output)
+        private static async Task RunCliAsync(string gta, string input, string output)
         {
             Console.WriteLine($"Snowy Merger v{Updater.CurrentVersion} — CLI mode");
             Console.WriteLine($"  GTA:    {gta}");
@@ -86,5 +101,8 @@ namespace YmapMerger
                     return args[i + 1];
             return null;
         }
+
+        [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+        [DllImport("kernel32.dll")] static extern bool FreeConsole();
     }
 }
