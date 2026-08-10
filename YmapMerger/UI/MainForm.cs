@@ -16,8 +16,9 @@ namespace YmapMerger.UI
     {
         // ── Reactive state ────────────────────────────────────────────────────
         private readonly ObservableValue<string> _gtaPath          = new(string.Empty);
-        private readonly ObservableValue<string> _mapsFolder       = new(string.Empty);
         private readonly ObservableValue<string> _outputPath       = new(string.Empty);
+        private readonly List<string>            _mapsFolders      = new();
+        private StackPanel _folderListPanel = null!;
         private readonly ObservableValue<string> _statusText       = new(string.Empty);
         private readonly ObservableValue<double> _progress         = new(0);
         private readonly ObservableValue<string> _conflictCountText = new("No conflicts found");
@@ -38,7 +39,8 @@ namespace YmapMerger.UI
 
         public Window Build()
         {
-            _conflictPanel = new StackPanel().Vertical().Spacing(2).Padding(4, 4);
+            _conflictPanel  = new StackPanel().Vertical().Spacing(2).Padding(4, 4);
+            _folderListPanel = new StackPanel().Vertical().Spacing(2);
 
             var icon = IconSource.FromResource<MainWindow>("YmapMerger.Assets.icon.ico");
 
@@ -220,23 +222,16 @@ namespace YmapMerger.UI
                                         )
                                 )),
 
-                                SideSection(Card("Map Mods Folder",
+                                SideSection(Card("Map Mods Folders",
                                     new StackPanel()
                                         .Vertical()
                                         .Spacing(6)
                                         .Children(
-                                            new TextBox()
-                                                .Placeholder("Path to map mods folder...")
-                                                .BindText(_mapsFolder),
-
+                                            _folderListPanel,
                                             new Button()
-                                                .Content("Browse")
+                                                .Content("Add Folder")
                                                 .BindIsEnabled(_uiEnabled)
-                                                .OnClick(() =>
-                                                {
-                                                    BrowseFolder(_mapsFolder, "Select map mods folder");
-                                                    ScanConflicts();
-                                                })
+                                                .OnClick(() => AddMapsFolder())
                                         )
                                 )),
 
@@ -364,9 +359,10 @@ namespace YmapMerger.UI
             else
                 TryAutoDetectGta();
 
-            if (!string.IsNullOrEmpty(_settings.MapsFolder))
+            if (_settings.MapsFolders.Count > 0)
             {
-                _mapsFolder.Value = _settings.MapsFolder;
+                _mapsFolders.AddRange(_settings.MapsFolders.Where(Directory.Exists));
+                RebuildFolderList();
                 ScanConflicts();
             }
 
@@ -377,7 +373,7 @@ namespace YmapMerger.UI
         private void SaveSettings()
         {
             _settings.GtaPath      = _gtaPath.Value;
-            _settings.MapsFolder   = _mapsFolder.Value;
+            _settings.MapsFolders  = new List<string>(_mapsFolders);
             _settings.OutputFolder = _outputPath.Value;
             _settings.Save();
         }
@@ -413,16 +409,68 @@ namespace YmapMerger.UI
             }
         }
 
+        private void AddMapsFolder()
+        {
+            string? initial = _mapsFolders.LastOrDefault(Directory.Exists);
+            var folder = FileDialog.SelectFolder(new FolderDialogOptions
+            {
+                Owner = _window,
+                Title = "Select map mods folder",
+                InitialDirectory = initial
+            });
+            if (folder == null || _mapsFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) return;
+
+            _mapsFolders.Add(folder);
+            RebuildFolderList();
+            SaveSettings();
+            ScanConflicts();
+        }
+
+        private void RemoveMapsFolder(string folder)
+        {
+            _mapsFolders.RemoveAll(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
+            RebuildFolderList();
+            SaveSettings();
+            ScanConflicts();
+        }
+
+        private void RebuildFolderList()
+        {
+            _folderListPanel.Clear();
+            foreach (var folder in _mapsFolders)
+            {
+                var captured = folder;
+                var row = new DockPanel()
+                    .Spacing(6)
+                    .Children(
+                        new Button()
+                            .Content("×")
+                            .Width(26)
+                            .Height(22)
+                            .FontSize(10)
+                            .DockRight()
+                            .OnClick(() => RemoveMapsFolder(captured)),
+
+                        new TextBlock()
+                            .Text(Path.GetFileName(folder.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : folder)
+                            .FontSize(10)
+                            .CenterVertical()
+                    );
+                _folderListPanel.Add(row);
+            }
+        }
+
         private void ScanConflicts()
         {
             _conflictPanel.Clear();
             _conflicts.Clear();
 
-            string folder = _mapsFolder.Value;
-            if (!Directory.Exists(folder)) return;
+            if (_mapsFolders.Count == 0) return;
 
-            var fxapFiles = Directory.GetFiles(folder, "*.ymap", SearchOption.AllDirectories)
-                .Concat(Directory.GetFiles(folder, "*.ymap.xml", SearchOption.AllDirectories))
+            var fxapFiles = _mapsFolders
+                .Where(Directory.Exists)
+                .SelectMany(f => Directory.GetFiles(f, "*.ymap", SearchOption.AllDirectories)
+                    .Concat(Directory.GetFiles(f, "*.ymap.xml", SearchOption.AllDirectories)))
                 .Where(YmapLoader.IsFxapProtected)
                 .ToList();
 
@@ -440,8 +488,8 @@ namespace YmapMerger.UI
                     SetStatus($"[FXAP] {Path.GetFileName(p)} ({ResourceWriter.GetResourceName(p)}) is protected.");
             }
 
-            var rawConflicts = MergeRunner.ScanConflicts(folder);
-            int total = MergeRunner.CountSupportedFiles(folder);
+            var rawConflicts = MergeRunner.ScanConflicts(_mapsFolders);
+            int total = MergeRunner.CountSupportedFiles(_mapsFolders);
 
             foreach (var c in rawConflicts)
             {
@@ -484,7 +532,7 @@ namespace YmapMerger.UI
 
                 await MergeRunner.RunAsync(
                     _gtaPath.Value,
-                    _mapsFolder.Value,
+                    _mapsFolders,
                     _outputPath.Value,
                     selected,
                     msg => Dispatch(() => SetStatus(msg)),
@@ -520,8 +568,8 @@ namespace YmapMerger.UI
                 !File.Exists(Path.Combine(_gtaPath.Value, "PlayGTAV.exe")))
             { _ = MessageBox.NotifyAsync("No GTA5.exe found in that folder.", owner: _window); return false; }
 
-            if (!Directory.Exists(_mapsFolder.Value))
-            { _ = MessageBox.NotifyAsync("Map mods folder not found.", owner: _window); return false; }
+            if (_mapsFolders.Count == 0 || !_mapsFolders.Any(Directory.Exists))
+            { _ = MessageBox.NotifyAsync("Add at least one map mods folder.", owner: _window); return false; }
 
             if (string.IsNullOrWhiteSpace(_outputPath.Value))
             { _ = MessageBox.NotifyAsync("Select an output folder.", owner: _window); return false; }

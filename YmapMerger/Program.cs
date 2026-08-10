@@ -64,7 +64,7 @@ namespace YmapMerger
             Console.WriteLine($"  Output: {output}");
             Console.WriteLine();
 
-            var conflicts = MergeRunner.ScanConflicts(input);
+            var conflicts = MergeRunner.ScanConflicts(new[] { input });
             if (conflicts.Count == 0)
             {
                 Console.WriteLine("No conflicts found.");
@@ -79,7 +79,7 @@ namespace YmapMerger
             try
             {
                 await MergeRunner.RunAsync(
-                    gta, input, output, conflicts,
+                    gta, new[] { input }, output, conflicts,
                     msg => Console.WriteLine(msg),
                     msg => Console.WriteLine(msg),
                     pct => { });

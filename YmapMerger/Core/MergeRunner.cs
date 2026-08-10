@@ -29,12 +29,12 @@ namespace YmapMerger.Core
             "heightmap.dat",
         };
 
-        public static List<MergeConflictEntry> ScanConflicts(string modFolder)
+        public static List<MergeConflictEntry> ScanConflicts(IReadOnlyList<string> modFolders)
         {
-            if (!Directory.Exists(modFolder)) return new List<MergeConflictEntry>();
-
-            var allFiles = SupportedPatterns
-                .SelectMany(p => Directory.GetFiles(modFolder, p, SearchOption.AllDirectories));
+            var allFiles = modFolders
+                .Where(Directory.Exists)
+                .SelectMany(folder => SupportedPatterns
+                    .SelectMany(p => Directory.GetFiles(folder, p, SearchOption.AllDirectories)));
 
             return allFiles
                 .GroupBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
@@ -44,11 +44,12 @@ namespace YmapMerger.Core
                 .ToList();
         }
 
-        public static int CountSupportedFiles(string modFolder)
+        public static int CountSupportedFiles(IReadOnlyList<string> modFolders)
         {
-            if (!Directory.Exists(modFolder)) return 0;
-            return SupportedPatterns
-                .SelectMany(p => Directory.GetFiles(modFolder, p, SearchOption.AllDirectories))
+            return modFolders
+                .Where(Directory.Exists)
+                .SelectMany(folder => SupportedPatterns
+                    .SelectMany(p => Directory.GetFiles(folder, p, SearchOption.AllDirectories)))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
         }
@@ -67,7 +68,7 @@ namespace YmapMerger.Core
 
         public static async Task RunAsync(
             string gtaPath,
-            string modFolder,
+            IReadOnlyList<string> modFolders,
             string outputDir,
             List<MergeConflictEntry> selected,
             Action<string> log,
@@ -86,14 +87,14 @@ namespace YmapMerger.Core
             var allBaseNames = ymapSelected.Select(c => YmapBaseName(c.Name)).ToList();
 
             // ybn: siblings of ymap conflicts + directly selected ybn
-            var siblingYbns = FindSiblings(modFolder, allBaseNames, ".ybn");
+            var siblingYbns = FindSiblings(modFolders, allBaseNames, ".ybn");
             var directYbns  = ybnSelected.SelectMany(c => c.Paths);
             var allYbns = siblingYbns.Concat(directYbns)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
-            var siblingYdrs = FindSiblings(modFolder, allBaseNames, ".ydr");
+            var siblingYdrs = FindSiblings(modFolders, allBaseNames, ".ydr");
             var directYdrs  = ydrSelected.SelectMany(c => c.Paths);
             var allYdrs = siblingYdrs.Concat(directYdrs)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -334,7 +335,7 @@ namespace YmapMerger.Core
 
             await Task.Run(() =>
             {
-                var allSpecial = ScanSpecialConflicts(modFolder,
+                var allSpecial = ScanSpecialConflicts(modFolders,
                     new[] { "*.ymt", "*.meta", "water.xml", "heightmap.dat" });
 
                 // Only process special files the user selected (or all if none were shown as options)
@@ -397,29 +398,29 @@ namespace YmapMerger.Core
         }
 
         private static Dictionary<string, List<string>> ScanSpecialConflicts(
-            string modFolder, string[] patterns)
+            IReadOnlyList<string> modFolders, string[] patterns)
         {
             var groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pattern in patterns)
-            {
-                foreach (var file in Directory.GetFiles(modFolder, pattern, SearchOption.AllDirectories))
-                {
-                    string key = Path.GetFileName(file);
-                    if (!groups.TryGetValue(key, out var list))
-                        groups[key] = list = new List<string>();
-                    list.Add(file);
-                }
-            }
+            foreach (var modFolder in modFolders.Where(Directory.Exists))
+                foreach (var pattern in patterns)
+                    foreach (var file in Directory.GetFiles(modFolder, pattern, SearchOption.AllDirectories))
+                    {
+                        string key = Path.GetFileName(file);
+                        if (!groups.TryGetValue(key, out var list))
+                            groups[key] = list = new List<string>();
+                        list.Add(file);
+                    }
             return groups
                 .Where(kv => kv.Value.Count > 1)
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
         }
 
-        private static List<string> FindSiblings(string folder, List<string> baseNames, string ext)
+        private static List<string> FindSiblings(IReadOnlyList<string> folders, List<string> baseNames, string ext)
         {
-            if (!Directory.Exists(folder)) return new List<string>();
             var set = new HashSet<string>(baseNames, StringComparer.OrdinalIgnoreCase);
-            return Directory.GetFiles(folder, "*" + ext, SearchOption.AllDirectories)
+            return folders
+                .Where(Directory.Exists)
+                .SelectMany(folder => Directory.GetFiles(folder, "*" + ext, SearchOption.AllDirectories))
                 .Where(f => set.Contains(Path.GetFileNameWithoutExtension(f)))
                 .ToList();
         }

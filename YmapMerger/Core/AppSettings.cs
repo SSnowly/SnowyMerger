@@ -10,7 +10,7 @@ namespace YmapMerger.Core
             AppDomain.CurrentDomain.BaseDirectory, "settings.cfg");
 
         public string GtaPath { get; set; } = "";
-        public string MapsFolder { get; set; } = "";
+        public List<string> MapsFolders { get; set; } = new();
         public string OutputFolder { get; set; } = "";
         public string LastSeenVersion { get; set; } = "";
 
@@ -27,10 +27,20 @@ namespace YmapMerger.Core
                 string val = line.Substring(eq + 1).Trim();
                 switch (key)
                 {
-                    case "GtaPath":          s.GtaPath = val; break;
-                    case "MapsFolder":       s.MapsFolder = val; break;
-                    case "OutputFolder":     s.OutputFolder = val; break;
-                    case "LastSeenVersion":  s.LastSeenVersion = val; break;
+                    case "GtaPath":         s.GtaPath = val; break;
+                    case "OutputFolder":    s.OutputFolder = val; break;
+                    case "LastSeenVersion": s.LastSeenVersion = val; break;
+                    case "MapsFolders":
+                        s.MapsFolders = val.Split('|')
+                            .Select(p => p.Trim())
+                            .Where(p => p.Length > 0)
+                            .ToList();
+                        break;
+                    // legacy single-folder key
+                    case "MapsFolder":
+                        if (!string.IsNullOrWhiteSpace(val) && s.MapsFolders.Count == 0)
+                            s.MapsFolders.Add(val);
+                        break;
                 }
             }
             return s;
@@ -41,7 +51,7 @@ namespace YmapMerger.Core
             File.WriteAllLines(SettingsPath, new[]
             {
                 $"GtaPath={GtaPath}",
-                $"MapsFolder={MapsFolder}",
+                $"MapsFolders={string.Join("|", MapsFolders)}",
                 $"OutputFolder={OutputFolder}",
                 $"LastSeenVersion={LastSeenVersion}",
             });
