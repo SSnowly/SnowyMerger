@@ -21,13 +21,13 @@ namespace YmapMerger
             }
 
             string? gta    = Arg(args, "-g", "--gta");
-            string? input  = Arg(args, "-i", "--input");
+            var    inputs  = Args(args, "-i", "--input");
             string? output = Arg(args, "-o", "--output");
 
-            if (gta != null && input != null && output != null)
+            if (gta != null && inputs.Count > 0 && output != null)
             {
                 AttachConsole(-1);
-                await RunCliAsync(gta, input, output);
+                await RunCliAsync(gta, inputs, output);
                 FreeConsole();
                 return;
             }
@@ -35,7 +35,7 @@ namespace YmapMerger
             if (args.Length > 0)
             {
                 AttachConsole(-1);
-                Console.Error.WriteLine("Usage: YmapMerger.exe -g <gta_path> -i <mods_folder> -o <output_folder>");
+                Console.Error.WriteLine("Usage: YmapMerger.exe -g <gta_path> -i <mod1> [-i <mod2> ...] -o <output_folder>");
                 FreeConsole();
                 return;
             }
@@ -56,15 +56,16 @@ namespace YmapMerger
             Application.Run(new MainWindow().Build());
         }
 
-        private static async Task RunCliAsync(string gta, string input, string output)
+        private static async Task RunCliAsync(string gta, IReadOnlyList<string> inputs, string output)
         {
             Console.WriteLine($"Snowy Merger v{Updater.CurrentVersion} — CLI mode");
             Console.WriteLine($"  GTA:    {gta}");
-            Console.WriteLine($"  Input:  {input}");
+            foreach (var inp in inputs)
+                Console.WriteLine($"  Input:  {inp}");
             Console.WriteLine($"  Output: {output}");
             Console.WriteLine();
 
-            var conflicts = MergeRunner.ScanConflicts(new[] { input });
+            var conflicts = MergeRunner.ScanConflicts(inputs);
             if (conflicts.Count == 0)
             {
                 Console.WriteLine("No conflicts found.");
@@ -79,7 +80,7 @@ namespace YmapMerger
             try
             {
                 await MergeRunner.RunAsync(
-                    gta, new[] { input }, output, conflicts,
+                    gta, inputs, output, conflicts,
                     msg => Console.WriteLine(msg),
                     msg => Console.WriteLine(msg),
                     pct => { });
@@ -100,6 +101,15 @@ namespace YmapMerger
                 if (flags.Contains(args[i], StringComparer.OrdinalIgnoreCase))
                     return args[i + 1];
             return null;
+        }
+
+        private static List<string> Args(string[] args, params string[] flags)
+        {
+            var result = new List<string>();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (flags.Contains(args[i], StringComparer.OrdinalIgnoreCase))
+                    result.Add(args[i + 1]);
+            return result;
         }
 
         [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);

@@ -126,7 +126,7 @@ namespace YmapMerger.Core
 
             progress(25);
 
-            var finalYmaps = new Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights)>(StringComparer.OrdinalIgnoreCase);
+            var finalYmaps = new Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights, YmapFile? firstMod)>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
                 foreach (var entry in ymapSelected)
@@ -140,6 +140,7 @@ namespace YmapMerger.Core
                     var allDiffs        = new List<List<EntityDiff>>();
                     var allLodDiffs     = new List<List<LODLightDiff>>();
                     var allDistLodDiffs = new List<List<DistantLODLightDiff>>();
+                    var allCustomYmaps  = new List<YmapFile>();
                     foreach (var path in entry.Paths)
                     {
                         if (YmapLoader.IsFxapProtected(path))
@@ -154,6 +155,7 @@ namespace YmapMerger.Core
                         allDiffs.Add(diffs);
                         allLodDiffs.Add(lodDiffs);
                         allDistLodDiffs.Add(distLodDiffs);
+                        allCustomYmaps.Add(custom);
                         int lodA = lodDiffs.Count(d => d.Kind == Added);
                         int lodR = lodDiffs.Count(d => d.Kind == Removed);
                         int dlA  = distLodDiffs.Count(d => d.Kind == Added);
@@ -171,14 +173,119 @@ namespace YmapMerger.Core
                         continue;
                     }
 
-                    var running = allDiffs[0];
-                    for (int i = 1; i < allDiffs.Count; i++)
+                    // Vertex-hub-style merge:
+                    // 1. Vanilla entities form the baseline (all kept).
+                    // 2. For each arch+XY (H3) key in mod ymaps:
+                    //    - All mods match vanilla H4 exactly → nothing to add.
+                    //    - Exactly ONE new H4 position:
+                    //        • Vanilla entry exists at this H3 and the new Z is more than 50 m
+                    //          below the vanilla display-Z → stale game-version data.  The mod was
+                    //          built against an older GTA where entities were ~800 m underground;
+                    //          a patch moved them up, so rvnx's old-game-Z entity no longer matches
+                    //          new-game vanilla H4 and shows up as "new" in our system.  Suppress.
+                    //        • Otherwise → add alongside vanilla.  Raw duplicate occurrences in a
+                    //          single mod file (same H4 repeated) are preserved too.
+                    //    - Multiple distinct new H4 positions → conflict, revert to vanilla.
+                    var outputByH4 = new Dictionary<(uint, int, int, int), CEntityDef>();
+                    var outputExtras = new List<CEntityDef>(); // float-precision duplicates
+                    var vanillaH4 = new HashSet<(uint, int, int, int)>();
+                    if (vanilla?.CEntityDefs != null)
                     {
-                        var r = YmapMergerCore.Merge(running, allDiffs[i], vanilla, name, name);
-                        if (r.Conflicts.Count > 0)
-                            log($"  [{name}] {r.Conflicts.Count} entity conflict(s), last mod wins");
-                        running = r.Entities.Select(e => { var ec = e; return new EntityDiff(DiffKind.Added, ec, EntityComparer.ComputeHash(ref ec)); }).ToList();
+                        foreach (var ve in vanilla.CEntityDefs)
+                        {
+                            var vc = ve;
+                            var h4 = EntityComparer.ComputeHash4(ref vc);
+                            outputByH4.TryAdd(h4, ve);
+                            vanillaH4.Add(h4);
+                        }
                     }
+
+                    // Vanilla Z lookup for the stale-game-version direction check.
+                    var vanillaZbyH3 = new Dictionary<(uint, int, int), float>();
+                    if (vanilla?.CEntityDefs != null)
+                        foreach (var ve in vanilla.CEntityDefs)
+                        {
+                            var vc = ve;
+                            vanillaZbyH3.TryAdd(EntityComparer.ComputeHash(ref vc), vc.position.Z);
+                        }
+
+                    // Collect mod entities grouped by H3, tracking the source mod index.
+                    var modsByH3 = new Dictionary<(uint, int, int), List<(CEntityDef e, int modIdx)>>();
+                    for (int mi = 0; mi < allCustomYmaps.Count; mi++)
+                    {
+                        if (allCustomYmaps[mi].CEntityDefs == null) continue;
+                        foreach (var e in allCustomYmaps[mi].CEntityDefs)
+                        {
+                            var ec = e;
+                            var h3 = EntityComparer.ComputeHash(ref ec);
+                            if (!modsByH3.TryGetValue(h3, out var bucket))
+                                modsByH3[h3] = bucket = new List<(CEntityDef, int)>();
+                            bucket.Add((e, mi));
+                        }
+                    }
+
+                    int conflictCount = 0;
+                    foreach (var (h3, modEntries) in modsByH3)
+                    {
+                        int modCount = modEntries.Select(t => t.modIdx).Distinct().Count();
+
+                        // Deduplicate by H4 (first-seen per H4 wins).
+                        var distinctH4 = new Dictionary<(uint, int, int, int), CEntityDef>();
+                        foreach (var (e, _) in modEntries)
+                        {
+                            var ec = e;
+                            var h4 = EntityComparer.ComputeHash4(ref ec);
+                            distinctH4.TryAdd(h4, e);
+                        }
+
+                        var newEntries = distinctH4.Where(kv => !vanillaH4.Contains(kv.Key)).ToList();
+
+                        if (newEntries.Count == 0)
+                        {
+                            // All mod entities match vanilla exactly — nothing to add.
+                        }
+                        else if (newEntries.Count == 1)
+                        {
+                            bool add = true;
+                            if (vanillaZbyH3.TryGetValue(h3, out float vZ))
+                            {
+                                // Stale-game-version mismatch: the new entity is placed more than
+                                // 50 m below the vanilla display-Z (which has the +800 RPF offset).
+                                // Vertex-hub used an older GTA vanilla whose entities were underground
+                                // so rvnx's old-game-Z entities matched vanilla and weren't added.
+                                // Our vanilla is new-game (+800), so those same entities appear as
+                                // "new H4" — suppress them to avoid ghost duplicates.
+                                if (vZ - newEntries[0].Value.position.Z > 50f)
+                                    add = false;
+                            }
+                            if (add)
+                            {
+                                var newH4 = newEntries[0].Key;
+                                outputByH4.TryAdd(newH4, newEntries[0].Value);
+                                // For uncontested single-mod additions vertex-hub keeps every raw
+                                // occurrence in the mod file, even exact-position duplicates.
+                                if (modCount == 1)
+                                {
+                                    var atNewH4 = modEntries.Where(t =>
+                                    {
+                                        var ec = t.e;
+                                        return EntityComparer.ComputeHash4(ref ec) == newH4;
+                                    });
+                                    foreach (var (e, _) in atNewH4.Skip(1))
+                                        outputExtras.Add(e);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // Multiple distinct new positions — conflict, revert to vanilla.
+                            conflictCount++;
+                        }
+                    }
+                    if (conflictCount > 0)
+                        log($"  [{name}] {conflictCount} entity conflict(s), reverting to vanilla");
+
+                    var mergedEntities = outputByH4.Values.Concat(outputExtras).ToList();
 
                     // Merge LODLights: start from vanilla, apply each mod's diffs (last wins).
                     // If vanilla had 0 lights and a mod ships 0 lights, treat as explicit clear.
@@ -250,8 +357,7 @@ namespace YmapMerger.Core
                             if (kv.Value != null) mergedDistLodLights.Add(kv.Value.Value);
                     }
 
-                    var mergedEntities = running.Select(d => d.Entity).ToList();
-                    finalYmaps[name] = (mergedEntities, vanilla, mergedLodLights, mergedDistLodLights);
+                    finalYmaps[name] = (mergedEntities, vanilla, mergedLodLights, mergedDistLodLights, allCustomYmaps.FirstOrDefault());
                     log($"[ok] {name}: {mergedEntities.Count} entities");
                 }
             });

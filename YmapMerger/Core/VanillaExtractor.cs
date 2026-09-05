@@ -52,6 +52,19 @@ namespace YmapMerger.Core
 
             var needed = new HashSet<string>(neededNameExts, StringComparer.OrdinalIgnoreCase);
 
+            // Check if every needed file is already cached; skip GTA RPF scan if so.
+            bool allCached = true;
+            foreach (var nameExt in needed)
+            {
+                string ext = Path.GetExtension(nameExt).ToLowerInvariant();
+                string subDir = Path.Combine(cacheDir, ext.TrimStart('.'));
+                string outPath = Path.Combine(subDir, nameExt);
+                if (!File.Exists(outPath)) { allCached = false; break; }
+                result.Extracted[nameExt] = outPath;
+            }
+            if (allCached) return result;
+            result.Extracted.Clear();
+
             onStatus("Loading GTA encryption keys…");
             GTA5Keys.LoadFromPath(gtaPath, false);
 
