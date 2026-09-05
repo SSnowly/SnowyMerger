@@ -20,7 +20,9 @@ jobs:
         run: git clone --depth=1 https://github.com/dexyfex/CodeWalker.git "${{ github.workspace }}\..\CodeWalker"
 
       - name: Clone MewUI
-        run: git clone --depth=1 https://github.com/aprillz/MewUI.git "${{ github.workspace }}\..\MewUI"
+        run: |
+          git clone https://github.com/aprillz/MewUI.git "${{ github.workspace }}\..\MewUI"
+          git -C "${{ github.workspace }}\..\MewUI" checkout e16e8f55c8defae768da75dad52626073e6c1bb4
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
