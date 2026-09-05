@@ -215,12 +215,16 @@ namespace YmapMerger.Core
                     }
 
                     // Vanilla Z lookup for the stale-game-version direction check.
+                    // Also build H3→H4 so we can remove vanilla entities that a mod deleted.
                     var vanillaZbyH3 = new Dictionary<(uint, int, int), float>();
+                    var vanillaH3toH4 = new Dictionary<(uint, int, int), (uint, int, int, int)>();
                     if (vanilla?.CEntityDefs != null)
                         foreach (var ve in vanilla.CEntityDefs)
                         {
                             var vc = ve;
-                            vanillaZbyH3.TryAdd(EntityComparer.ComputeHash(ref vc), vc.position.Z);
+                            var h3v = EntityComparer.ComputeHash(ref vc);
+                            vanillaZbyH3.TryAdd(h3v, vc.position.Z);
+                            vanillaH3toH4.TryAdd(h3v, EntityComparer.ComputeHash4(ref vc));
                         }
 
                     // Collect mod entities grouped by H3, tracking the source mod index.
@@ -298,6 +302,19 @@ namespace YmapMerger.Core
                     }
                     if (conflictCount > 0)
                         log($"  [{name}] {conflictCount} entity conflict(s), reverting to vanilla");
+
+                    // Apply deletions: if any mod's diff marks an entity Removed, strip the
+                    // vanilla copy from output. This covers both explicit deletes and moves
+                    // (a move = Removed at old position + Added at new position).
+                    int deletionCount = 0;
+                    foreach (var modDiffs in allDiffs)
+                        foreach (var diff in modDiffs)
+                            if (diff.Kind == DiffKind.Removed)
+                                if (vanillaH3toH4.TryGetValue(diff.EntityHash, out var h4toRemove))
+                                    if (outputByH4.Remove(h4toRemove))
+                                        deletionCount++;
+                    if (deletionCount > 0)
+                        log($"  [{name}] {deletionCount} vanilla entity deletion(s) applied");
 
                     var mergedEntities = outputByH4.Values.Concat(outputExtras).ToList();
 
