@@ -127,6 +127,7 @@ namespace YmapMerger.Core
             progress(25);
 
             var finalYmaps = new Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights, YmapFile? firstMod)>(StringComparer.OrdinalIgnoreCase);
+            var finalOcclusionYmaps = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             await Task.Run(() =>
             {
                 foreach (var entry in ymapSelected)
@@ -167,9 +168,22 @@ namespace YmapMerger.Core
 
                     if (allDiffs.Count == 0) continue;
 
+                    bool anyOcclusionChanged = allCustomYmaps.Any(c => YmapDiffer.OcclusionChanged(c, vanilla));
+
                     if (allDiffs.All(d => d.Count == 0) && allLodDiffs.All(d => d.Count == 0) && allDistLodDiffs.All(d => d.Count == 0))
                     {
-                        log($"  [{name}] no changes vs vanilla in any mod — skipping");
+                        if (anyOcclusionChanged || vanilla == null)
+                        {
+                            // No entity/light changes but occlusion data differs (or no vanilla baseline).
+                            // Merge BoxOccluders and OccludeModels from all mods (union).
+                            var bytes = YmapOcclusionMerger.Merge(name, allCustomYmaps, vanilla, log);
+                            if (bytes != null)
+                                finalOcclusionYmaps[name + ".ymap"] = bytes;
+                        }
+                        else
+                        {
+                            log($"  [{name}] no changes vs vanilla in any mod — skipping");
+                        }
                         continue;
                     }
 
@@ -500,6 +514,15 @@ namespace YmapMerger.Core
             status("Writing resource...");
             await Task.Run(() => ResourceWriter.WriteResource(
                 outputDir, finalYmaps, finalYbns, finalYdrs, finalYmts, finalMetas, finalHeightmap));
+
+            if (finalOcclusionYmaps.Count > 0)
+            {
+                string streamDir = Path.Combine(outputDir, "snowy_merger", "stream");
+                Directory.CreateDirectory(streamDir);
+                foreach (var kvp in finalOcclusionYmaps)
+                    File.WriteAllBytes(Path.Combine(streamDir, kvp.Key), kvp.Value);
+            }
+
             progress(100);
         }
 

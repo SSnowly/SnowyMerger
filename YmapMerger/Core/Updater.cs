@@ -12,7 +12,7 @@ namespace YmapMerger.Core
 {
     public static class Updater
     {
-        public const string CurrentVersion = "1.2.1";
+        public const string CurrentVersion = "1.2.2";
 
         private const string ApiBase = "https://api.github.com/repos/SSnowly/SnowyMerger";
 

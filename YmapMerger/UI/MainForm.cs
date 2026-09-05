@@ -494,7 +494,7 @@ namespace YmapMerger.UI
             foreach (var c in rawConflicts)
             {
                 var cb = new CheckBox()
-                    .Content($"{c.Name}  ({c.Paths.Count} mods)")
+                    .Content(new TextBlock().Text($"{c.Name}  ({c.Paths.Count} mods)"))
                     .IsChecked(true)
                     .Padding(8, 4);
                 _conflicts.Add((cb, c));

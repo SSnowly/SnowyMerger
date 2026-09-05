@@ -203,6 +203,44 @@ namespace YmapMerger.Core
 
         private static (int, int, int) DistantKey(MetaVECTOR3 p) =>
             ((int)(p.x * 100), (int)(p.y * 100), (int)(p.z * 100));
+
+        public static bool OcclusionChanged(YmapFile custom, YmapFile? vanilla)
+        {
+            return BoxOccludersChanged(custom.CBoxOccluders, vanilla?.CBoxOccluders)
+                || OccludeModelsChanged(custom.OccludeModels, vanilla?.OccludeModels);
+        }
+
+        private static bool BoxOccludersChanged(BoxOccluder[]? a, BoxOccluder[]? b)
+        {
+            var setA = BoxSet(a);
+            var setB = BoxSet(b);
+            return !setA.SetEquals(setB);
+        }
+
+        private static HashSet<(short, short, short, short, short, short, short, short)> BoxSet(BoxOccluder[]? boxes)
+        {
+            var set = new HashSet<(short, short, short, short, short, short, short, short)>();
+            if (boxes == null) return set;
+            foreach (var b in boxes)
+                set.Add((b.iCenterX, b.iCenterY, b.iCenterZ, b.iCosZ, b.iLength, b.iWidth, b.iHeight, b.iSinZ));
+            return set;
+        }
+
+        private static bool OccludeModelsChanged(YmapOccludeModel[]? a, YmapOccludeModel[]? b)
+        {
+            var setA = ModelSet(a);
+            var setB = ModelSet(b);
+            return !setA.SetEquals(setB);
+        }
+
+        private static HashSet<string> ModelSet(YmapOccludeModel[]? models)
+        {
+            var set = new HashSet<string>();
+            if (models == null) return set;
+            foreach (var m in models)
+                set.Add(m.Data != null ? Convert.ToHexString(m.Data) : string.Empty);
+            return set;
+        }
     }
 }
 
