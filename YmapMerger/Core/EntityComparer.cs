@@ -6,12 +6,23 @@ namespace YmapMerger.Core
 {
     public static class EntityComparer
     {
-        public static uint ComputeHash(ref CEntityDef e)
+        public static (uint Arch, int Qx, int Qy) ComputeHash(ref CEntityDef e)
         {
-            uint xh = (uint)(int)(e.position.X * 100);
-            uint yh = (uint)(int)(e.position.Y * 100);
-            uint zh = (uint)(int)(e.position.Z * 100);
-            return (e.archetypeName.Hash ^ xh ^ yh ^ zh) & 0xFFFFFFFF;
+            return (
+                e.archetypeName.Hash,
+                (int)(e.position.X * 100),
+                (int)(e.position.Y * 100)
+            );
+        }
+
+        public static (uint Arch, int Qx, int Qy, int Qz) ComputeHash4(ref CEntityDef e)
+        {
+            return (
+                e.archetypeName.Hash,
+                (int)(e.position.X * 100),
+                (int)(e.position.Y * 100),
+                (int)(e.position.Z * 100)
+            );
         }
 
         public static bool PositionsEqual(Vector3 a, Vector3 b, float epsilon = 0.05f)

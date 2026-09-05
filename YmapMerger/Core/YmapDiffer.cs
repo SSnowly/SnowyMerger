@@ -14,13 +14,13 @@ namespace YmapMerger.Core
 
             if (custom.CEntityDefs == null) return result;
 
-            var vanillaLookup = new Dictionary<uint, CEntityDef>();
+            var vanillaLookup = new Dictionary<(uint, int, int), CEntityDef>();
             if (vanilla?.CEntityDefs != null)
             {
                 foreach (var ve in vanilla.CEntityDefs)
                 {
                     var veCopy = ve;
-                    uint h = EntityComparer.ComputeHash(ref veCopy);
+                    var h = EntityComparer.ComputeHash(ref veCopy);
                     vanillaLookup[h] = ve;
                 }
             }
@@ -28,12 +28,13 @@ namespace YmapMerger.Core
             foreach (var ce in custom.CEntityDefs)
             {
                 var ceCopy = ce;
-                uint h = EntityComparer.ComputeHash(ref ceCopy);
+                var h = EntityComparer.ComputeHash(ref ceCopy);
 
                 if (vanillaLookup.TryGetValue(h, out var ve))
                 {
                     var veCopy = ve;
-                    if (!EntityComparer.RotationsEqual(ce.rotation, veCopy.rotation)
+                    if (!EntityComparer.PositionsEqual(ce.position, veCopy.position)
+                        || !EntityComparer.RotationsEqual(ce.rotation, veCopy.rotation)
                         || Math.Abs(ce.lodDist - veCopy.lodDist) > 0.01f
                         || ce.flags != veCopy.flags)
                     {
@@ -48,7 +49,7 @@ namespace YmapMerger.Core
 
             if (vanilla?.CEntityDefs != null)
             {
-                var customHashes = new HashSet<uint>();
+                var customHashes = new HashSet<(uint, int, int)>();
                 foreach (var ce in custom.CEntityDefs)
                 {
                     var ceCopy = ce;
@@ -58,7 +59,7 @@ namespace YmapMerger.Core
                 foreach (var ve in vanilla.CEntityDefs)
                 {
                     var veCopy = ve;
-                    uint h = EntityComparer.ComputeHash(ref veCopy);
+                    var h = EntityComparer.ComputeHash(ref veCopy);
                     if (!customHashes.Contains(h))
                         result.Add(new EntityDiff(DiffKind.Removed, ve, h));
                 }

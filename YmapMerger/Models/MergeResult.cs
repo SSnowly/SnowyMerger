@@ -5,12 +5,12 @@ namespace YmapMerger.Models
 {
     public class MergeConflict
     {
-        public uint EntityHash { get; }
+        public (uint Arch, int Qx, int Qy) EntityHash { get; }
         public CEntityDef FromA { get; }
         public CEntityDef FromB { get; }
         public CEntityDef Resolved { get; set; }
 
-        public MergeConflict(uint hash, CEntityDef a, CEntityDef b)
+        public MergeConflict((uint Arch, int Qx, int Qy) hash, CEntityDef a, CEntityDef b)
         {
             EntityHash = hash;
             FromA = a;

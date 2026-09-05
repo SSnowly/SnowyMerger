@@ -15,13 +15,13 @@ namespace YmapMerger.Core
         {
             var result = new MergeResult { SourceMapA = nameA, SourceMapB = nameB };
 
-            var entities = new Dictionary<uint, CEntityDef>();
+            var entities = new Dictionary<(uint, int, int), CEntityDef>();
             if (vanilla?.CEntityDefs != null)
             {
                 foreach (var ve in vanilla.CEntityDefs)
                 {
                     var veCopy = ve;
-                    uint h = EntityComparer.ComputeHash(ref veCopy);
+                    var h = EntityComparer.ComputeHash(ref veCopy);
                     entities[h] = ve;
                 }
             }
@@ -40,7 +40,7 @@ namespace YmapMerger.Core
                 }
             }
 
-            var afterA = new Dictionary<uint, CEntityDef>(entities);
+            var afterA = new Dictionary<(uint, int, int), CEntityDef>(entities);
 
             foreach (var diff in diffsB)
             {

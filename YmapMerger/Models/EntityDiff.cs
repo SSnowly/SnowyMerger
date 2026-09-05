@@ -9,9 +9,9 @@ namespace YmapMerger.Models
         public DiffKind Kind { get; }
         public CEntityDef Entity { get; }
         public CEntityDef? VanillaEntity { get; }
-        public uint EntityHash { get; }
+        public (uint Arch, int Qx, int Qy) EntityHash { get; }
 
-        public EntityDiff(DiffKind kind, CEntityDef entity, uint hash, CEntityDef? vanilla = null)
+        public EntityDiff(DiffKind kind, CEntityDef entity, (uint Arch, int Qx, int Qy) hash, CEntityDef? vanilla = null)
         {
             Kind = kind;
             Entity = entity;

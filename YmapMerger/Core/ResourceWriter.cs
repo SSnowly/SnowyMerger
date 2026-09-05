@@ -13,7 +13,7 @@ namespace YmapMerger.Core
     {
         public static void WriteResource(
             string outputDir,
-            Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights)> mergedYmaps,
+            Dictionary<string, (List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights, YmapFile? firstMod)> mergedYmaps,
             Dictionary<string, byte[]> mergedYbns,
             YdrMergeResult mergedYdrs,
             YmtMergeResult mergedYmts = null,
@@ -26,7 +26,7 @@ namespace YmapMerger.Core
 
             foreach (var kvp in mergedYmaps)
             {
-                byte[] ymapBytes = BuildYmap(kvp.Value.entities, kvp.Value.vanilla, kvp.Value.lodLights, kvp.Value.distLodLights, kvp.Key);
+                byte[] ymapBytes = BuildYmap(kvp.Value.entities, kvp.Value.vanilla, kvp.Value.lodLights, kvp.Value.distLodLights, kvp.Key, kvp.Value.firstMod);
                 File.WriteAllBytes(Path.Combine(streamDir, kvp.Key + ".ymap"), ymapBytes);
             }
 
@@ -77,23 +77,23 @@ namespace YmapMerger.Core
             return "EXTRA_CONTENT_FILE";
         }
 
-        private static byte[] BuildYmap(List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights, string name = "merged")
+        private static byte[] BuildYmap(List<CEntityDef> entities, YmapFile? vanilla, List<LODLightEntry>? lodLights, List<DistantLODLightEntry>? distLodLights, string name = "merged", YmapFile? firstMod = null)
         {
-            // Build hash → merged index so we can remap parentIndex.
-            var mergedIndex = new Dictionary<uint, int>();
+            // Build key → merged index so we can remap parentIndex.
+            var mergedIndex = new Dictionary<(uint, int, int), int>();
             for (int i = 0; i < entities.Count; i++)
             {
                 var ec = entities[i];
-                uint h = EntityComparer.ComputeHash(ref ec);
+                var h = EntityComparer.ComputeHash(ref ec);
                 if (!mergedIndex.ContainsKey(h)) mergedIndex[h] = i;
             }
 
-            // From vanilla, build child-hash → parent-hash so we can restore LOD links.
-            var parentOf = new Dictionary<uint, uint>();
+            // From vanilla, build child-key → parent-key so we can restore LOD links.
+            var parentOf = new Dictionary<(uint, int, int), (uint, int, int)>();
             if (vanilla?.CEntityDefs != null)
             {
                 var vd = vanilla.CEntityDefs;
-                var vhash = new uint[vd.Length];
+                var vhash = new (uint, int, int)[vd.Length];
                 for (int i = 0; i < vd.Length; i++) { var vc = vd[i]; vhash[i] = EntityComparer.ComputeHash(ref vc); }
                 for (int i = 0; i < vd.Length; i++)
                 {
@@ -110,9 +110,9 @@ namespace YmapMerger.Core
             {
                 var def = entities[i];
                 var defCopy = def;
-                uint h = EntityComparer.ComputeHash(ref defCopy);
+                var h = EntityComparer.ComputeHash(ref defCopy);
 
-                if (parentOf.TryGetValue(h, out uint ph) && mergedIndex.TryGetValue(ph, out int newP))
+                if (parentOf.TryGetValue(h, out var ph) && mergedIndex.TryGetValue(ph, out int newP))
                     def.parentIndex = newP;
                 else
                     def.parentIndex = -1;
@@ -122,9 +122,22 @@ namespace YmapMerger.Core
 
             ymap.AllEntities = allEntities.ToArray();
             ymap.RootEntities = allEntities.Where(e => e._CEntityDef.parentIndex < 0).ToArray();
-            ymap.CMapData = allEntities.Count > 0
-                ? ComputeMapData(allEntities)
-                : vanilla != null ? vanilla.CMapData : new CMapData();
+            // Entity extents: always compute from the actual merged entity set.
+            // Streaming extents: copy from the first mod (vertex-hub behaviour) or fall back to vanilla.
+            var cmap = allEntities.Count > 0 ? ComputeMapData(allEntities) : new CMapData();
+            var streamSrc = firstMod ?? vanilla;
+            if (streamSrc != null)
+            {
+                cmap.streamingExtentsMin = streamSrc.CMapData.streamingExtentsMin;
+                cmap.streamingExtentsMax = streamSrc.CMapData.streamingExtentsMax;
+            }
+            if (vanilla != null)
+            {
+                cmap.flags        = vanilla.CMapData.flags;
+                cmap.contentFlags = vanilla.CMapData.contentFlags;
+                cmap.parent       = vanilla.CMapData.parent;
+            }
+            ymap.CMapData = cmap;
 
             // Apply merged LODLights
             if (lodLights != null && lodLights.Count > 0)
