@@ -73,7 +73,8 @@ namespace YmapMerger.Core
             List<MergeConflictEntry> selected,
             Action<string> log,
             Action<string> status,
-            Action<int> progress)
+            Action<int> progress,
+            float downDistance = 999f)
         {
             var ymapSelected = selected.Where(c => IsYmap(c.Name)).ToList();
             var ybnSelected  = selected.Where(c => c.Name.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -267,14 +268,27 @@ namespace YmapMerger.Core
                             bool add = true;
                             if (vanillaZbyH3.TryGetValue(h3, out float vZ))
                             {
-                                // Stale-game-version mismatch: the new entity is placed more than
-                                // 50 m below the vanilla display-Z (which has the +800 RPF offset).
-                                // Vertex-hub used an older GTA vanilla whose entities were underground
-                                // so rvnx's old-game-Z entities matched vanilla and weren't added.
-                                // Our vanilla is new-game (+800), so those same entities appear as
-                                // "new H4" — suppress them to avoid ghost duplicates.
-                                if (vZ - newEntries[0].Value.position.Z > 50f)
-                                    add = false;
+                                float underground = vZ - newEntries[0].Value.position.Z;
+                                if (underground > 50f)
+                                {
+                                    if (Math.Abs(underground - downDistance) <= 50f)
+                                    {
+                                        // Intentional underground deletion (matches the configured
+                                        // down distance): remove vanilla entity from output so the
+                                        // underground position takes its place instead of both
+                                        // appearing side by side.
+                                        if (vanillaH3toH4.TryGetValue(h3, out var vanH4))
+                                            outputByH4.Remove(vanH4);
+                                    }
+                                    else
+                                    {
+                                        // Stale-game-version mismatch (~800 RPF offset): the mod was
+                                        // built against an older GTA vanilla whose entities were
+                                        // underground. Suppress this old-Z entity to avoid ghost
+                                        // duplicates; keep the vanilla (patched) position.
+                                        add = false;
+                                    }
+                                }
                             }
                             if (add)
                             {

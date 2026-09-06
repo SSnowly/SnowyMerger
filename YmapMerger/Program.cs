@@ -23,11 +23,12 @@ namespace YmapMerger
             string? gta    = Arg(args, "-g", "--gta");
             var    inputs  = Args(args, "-i", "--input");
             string? output = Arg(args, "-o", "--output");
+            float  down    = float.TryParse(Arg(args, "-d", "--down"), out float dv) ? dv : 999f;
 
             if (gta != null && inputs.Count > 0 && output != null)
             {
                 AttachConsole(-1);
-                await RunCliAsync(gta, inputs, output);
+                await RunCliAsync(gta, inputs, output, down);
                 FreeConsole();
                 return;
             }
@@ -35,7 +36,7 @@ namespace YmapMerger
             if (args.Length > 0)
             {
                 AttachConsole(-1);
-                Console.Error.WriteLine("Usage: YmapMerger.exe -g <gta_path> -i <mod1> [-i <mod2> ...] -o <output_folder>");
+                Console.Error.WriteLine("Usage: YmapMerger.exe -g <gta_path> -i <mod1> [-i <mod2> ...] -o <output_folder> [-d <down_distance>]");
                 FreeConsole();
                 return;
             }
@@ -56,7 +57,7 @@ namespace YmapMerger
             Application.Run(new MainWindow().Build());
         }
 
-        private static async Task RunCliAsync(string gta, IReadOnlyList<string> inputs, string output)
+        private static async Task RunCliAsync(string gta, IReadOnlyList<string> inputs, string output, float down)
         {
             Console.WriteLine($"Snowy Merger v{Updater.CurrentVersion} — CLI mode");
             Console.WriteLine($"  GTA:    {gta}");
@@ -83,7 +84,8 @@ namespace YmapMerger
                     gta, inputs, output, conflicts,
                     msg => Console.WriteLine(msg),
                     msg => Console.WriteLine(msg),
-                    pct => { });
+                    pct => { },
+                    down);
 
                 Console.WriteLine();
                 Console.WriteLine($"Done. Output: {System.IO.Path.Combine(output, "snowy_merger")}");
